@@ -28,6 +28,12 @@ public static class Changelog
 {
     public static readonly Release[] Releases =
     [
+        new("0.2.1", "Quieter zone changes",
+        [
+            new(NoteKind.Fixed, "With a full party, the Party full pop-up no longer comes back every time you change zone. "
+                                + "The same goes for Not the party leader."),
+            new(NoteKind.Fixed, "No more A seat opened up right after a zone loads: the party list is read again only once it has settled."),
+        ]),
         new("0.2.0", "Zone profiles and honest answers",
         [
             new(NoteKind.Added, "Zone profiles: a profile can claim zones (Profiles → Zones → Add this zone). Entering one switches to "

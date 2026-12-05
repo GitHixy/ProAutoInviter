@@ -62,6 +62,10 @@ public sealed partial class AutoInviter : IDisposable
     private Dictionary<string, PartyMemberInfo> members = new(StringComparer.OrdinalIgnoreCase);
     private double nextMemberRefresh;
     private double membersSettleAt;
+    /// <summary>
+    /// The last hold the user was told about (party full, not leader) or the running state after it.
+    /// Short pauses like loading a zone don't overwrite it, so coming back from one doesn't repeat the pop-up.
+    /// </summary>
     private InviterState lastState = InviterState.Off;
 
     public bool Running { get; private set; }
@@ -407,6 +411,13 @@ public sealed partial class AutoInviter : IDisposable
             return;
         }
 
+        // The party list flickers for a few seconds after a zone loads: wait before reading it as full or open.
+        if (now < membersSettleAt)
+        {
+            Hold(InviterState.Unavailable, "the zone is still loading");
+            return;
+        }
+
         if (Party.Members >= Config.TargetPartySize)
         {
             if (Config.StopWhenFull)
@@ -469,7 +480,8 @@ public sealed partial class AutoInviter : IDisposable
         else if (state == InviterState.NotLeader && lastState != InviterState.NotLeader)
             Toasts.Push(ToastKind.Failed, "Not the party leader", "Invites paused until you lead again");
 
-        lastState = state;
+        if (state != InviterState.Unavailable)
+            lastState = state;
         State = state;
         HoldReason = reason;
         if (!dropQueue || queue.Count == 0) return;
