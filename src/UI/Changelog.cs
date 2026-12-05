@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace ProAutoInviter.UI;
+
+/// <summary>What a single release note is about, which drives its colour and tag.</summary>
+public enum NoteKind
+{
+    Added,
+    Changed,
+    Improved,
+    Fixed,
+    Removed,
+}
+
+/// <summary>One line in a release's notes.</summary>
+public readonly record struct Note(NoteKind Kind, string Text);
+
+/// <summary>One published version and everything that went into it.</summary>
+public readonly record struct Release(string Version, string Headline, Note[] Notes);
+
+/// <summary>
+/// The release notes shown after an update. Newest first - add a new entry at the top
+/// whenever the assembly version in ProAutoInviter.csproj changes.
+/// </summary>
+public static class Changelog
+{
+    public static readonly Release[] Releases =
+    [
+        new("0.1.0", "Welcome to ProAutoInviter",
+        [
+            new(NoteKind.Added, "Watches the chat channels you pick and invites the players whose messages match your keywords: "
+                                + "Say, Shout, Yell, tells, Free Company, Linkshells, Cross-world Linkshells and the Novice Network."),
+            new(NoteKind.Added, "Blocked words: a message containing one is never acted on, even when a keyword matched. "
+                                + "\"lfg tower\" stays out of your CE party."),
+            new(NoteKind.Added, "Profiles, each with its own keywords, blocked words and channels, and ready-made ones for "
+                                + "general LFG, the Occult Crescent, the Forked Tower, your Free Company and tells."),
+            new(NoteKind.Added, "Whole words, phrases, wildcards (inv*) and /regular expressions/, plus Try a message to see "
+                                + "exactly what would match and why."),
+            new(NoteKind.Added, "A player blacklist, a cooldown so nobody gets invited twice in a row, and a random delay before every invite."),
+            new(NoteKind.Added, "Pauses when the party is full and picks up again the moment a seat opens. It can also stop by "
+                                + "itself after a number of invites or when you change zone."),
+            new(NoteKind.Added, "A floating status bar with a seat for every party member, and pop-ups when an invite goes out, "
+                                + "someone joins or leaves, and the party fills up."),
+            new(NoteKind.Added, "A server bar entry: click to start or stop, right-click for settings."),
+            new(NoteKind.Added, "A live activity feed of who was invited, who joined, and who was skipped and why."),
+            new(NoteKind.Added, "A Diagnostics page with a live log and Copy report, plus buttons to report a bug or suggest a "
+                                + "feature on GitHub."),
+        ]),
+    ];
+
+    /// <summary>The running assembly's version, formatted the way the notes list them.</summary>
+    public static string CurrentVersion
+    {
+        get
+        {
+            var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            return v is null ? "0.0.0" : $"{v.Major}.{v.Minor}.{v.Build}";
+        }
+    }
+
+    /// <summary>The newest release, or null when the list is empty.</summary>
+    public static Release? Latest => Releases.Length > 0 ? Releases[0] : null;
+
+    /// <summary>
+    /// Everything published since <paramref name="sinceVersion"/>. An unknown or missing
+    /// version yields just the newest release, so an upgrade never dumps the whole history.
+    /// </summary>
+    public static IReadOnlyList<Release> Since(string sinceVersion)
+    {
+        if (!Version.TryParse(sinceVersion, out var seen))
+            return Latest.HasValue ? [Latest.Value] : [];
+
+        return Releases
+            .Where(r => Version.TryParse(r.Version, out var v) && v > seen)
+            .ToList();
+    }
+
+    public static string KindLabel(NoteKind kind) => kind switch
+    {
+        NoteKind.Added => "NEW",
+        NoteKind.Changed => "CHANGED",
+        NoteKind.Improved => "IMPROVED",
+        NoteKind.Fixed => "FIXED",
+        NoteKind.Removed => "REMOVED",
+        _ => "NOTE",
+    };
+
+    public static System.Numerics.Vector4 KindColor(NoteKind kind) => kind switch
+    {
+        NoteKind.Added => Theme.Good,
+        NoteKind.Changed => Theme.Crystal,
+        NoteKind.Improved => Theme.Gold,
+        NoteKind.Fixed => Theme.Warn,
+        NoteKind.Removed => Theme.Bad,
+        _ => Theme.TextMuted,
+    };
+}
