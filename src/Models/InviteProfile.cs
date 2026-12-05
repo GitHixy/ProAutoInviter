@@ -33,6 +33,15 @@ public sealed class InviteProfile
     /// <summary>Ignore messages longer than this many characters (0 = no limit). Long ones are usually ads.</summary>
     public int MaxMessageLength { get; set; }
 
+    /// <summary>Territories this profile belongs to, for zone profiles.</summary>
+    public List<uint> Zones { get; set; } = [];
+
+    /// <summary>Start auto-invite when entering one of <see cref="Zones"/>.</summary>
+    public bool StartInZone { get; set; }
+
+    /// <summary>Stop auto-invite when leaving them.</summary>
+    public bool StopOnLeave { get; set; }
+
     public InviteProfile Clone(string? name = null) => new()
     {
         Id = Guid.NewGuid(),
@@ -44,6 +53,10 @@ public sealed class InviteProfile
         MatchAll = MatchAll,
         CaseSensitive = CaseSensitive,
         MaxMessageLength = MaxMessageLength,
+        // Two profiles can't own the same zone, so a copy starts without any.
+        Zones = [],
+        StartInZone = StartInZone,
+        StopOnLeave = StopOnLeave,
     };
 
     public void Sanitize()
@@ -55,6 +68,7 @@ public sealed class InviteProfile
         Channels ??= [];
         Channels.RemoveWhere(c => !ChatChannels.IsKnown(c));
         MaxMessageLength = Math.Clamp(MaxMessageLength, 0, 500);
+        Zones = (Zones ?? []).Where(z => z != 0).Distinct().ToList();
     }
 }
 
@@ -76,6 +90,8 @@ public static class ProfileTemplates
         BlockedWords = ["tower", "forked", "ft", "raid", "wts", "wtb"],
         Channels = [XivChatType.Say, XivChatType.Shout, XivChatType.Yell],
         MaxMessageLength = 120,
+        // South Horn.
+        Zones = [1252],
     };
 
     public static InviteProfile ForkedTower() => new()

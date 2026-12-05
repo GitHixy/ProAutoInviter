@@ -28,6 +28,20 @@ public static class Changelog
 {
     public static readonly Release[] Releases =
     [
+        new("0.2.0", "Zone profiles and honest answers",
+        [
+            new(NoteKind.Added, "Zone profiles: a profile can claim zones (Profiles → Zones → Add this zone). Entering one switches to "
+                                + "it, and leaving goes back to the profile you were using. Turn it on in Rules → Zones."),
+            new(NoteKind.Added, "Each zone profile can also turn auto-invite on when you arrive and off when you leave. Both are "
+                                + "separate choices and start off."),
+            new(NoteKind.Added, "The game's replies are read: when someone declines, their seat is freed at once instead of being "
+                                + "held until the invite times out. Works in every client language."),
+            new(NoteKind.Added, "Players who decline twice aren't invited again until the plugin reloads. The number, or turning it "
+                                + "off, is in Rules → Answers to invites."),
+            new(NoteKind.Added, "Invites the game turns down (already in another party, Busy, using the Party Finder, can't be found) "
+                                + "free their seat too, and the pop-up says why."),
+            new(NoteKind.Improved, "The Occult Crescent template now comes with South Horn as its zone."),
+        ]),
         new("0.1.0", "Welcome to ProAutoInviter",
         [
             new(NoteKind.Added, "Watches the chat channels you pick and invites the players whose messages match your keywords: "

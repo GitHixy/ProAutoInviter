@@ -13,6 +13,8 @@ public enum ToastKind
     Started,
     Stopped,
     Failed,
+    Declined,
+    Profile,
 }
 
 public sealed class Toast

@@ -33,6 +33,8 @@ public sealed class ToastOverlay
         ToastKind.Started => (FontAwesomeIcon.PowerOff, Theme.Good, "ON"),
         ToastKind.Stopped => (FontAwesomeIcon.PowerOff, Theme.TextMuted, "OFF"),
         ToastKind.Failed => (FontAwesomeIcon.ExclamationTriangle, Theme.Warn, "HEADS UP"),
+        ToastKind.Declined => (FontAwesomeIcon.UserTimes, Theme.Warn, "DECLINED"),
+        ToastKind.Profile => (FontAwesomeIcon.MapMarkerAlt, Theme.Gold, "PROFILE"),
         _ => (FontAwesomeIcon.InfoCircle, Theme.Crystal, "INFO"),
     };
 
@@ -126,7 +128,7 @@ public sealed class ToastOverlay
         {
             // Joins and leaves send a ring out from the medallion; invites leave a trail.
             var burst = Math.Clamp(age / 0.8f, 0f, 1f);
-            if (burst < 1f && toast.Kind is ToastKind.Joined or ToastKind.Left or ToastKind.Resumed or ToastKind.PartyFull)
+            if (burst < 1f && toast.Kind is ToastKind.Joined or ToastKind.Left or ToastKind.Resumed or ToastKind.PartyFull or ToastKind.Declined or ToastKind.Profile)
                 dl.AddCircle(c, mr + burst * 22f * scale, Theme.U32(color, (1f - burst) * 0.8f * alpha), 40, 2f * scale);
 
             if (toast.Kind == ToastKind.Invited && age < 0.9f)

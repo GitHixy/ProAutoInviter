@@ -46,7 +46,7 @@ public sealed class Candidate
 /// The heart of the plugin: reads chat, decides who to invite and sends the invites, one at
 /// a time and never faster than the configured pace.
 /// </summary>
-public sealed class AutoInviter : IDisposable
+public sealed partial class AutoInviter : IDisposable
 {
     /// <summary>A queued player whose invite couldn't go out for this long is dropped.</summary>
     private const double StaleAfter = 45;
@@ -96,11 +96,13 @@ public sealed class AutoInviter : IDisposable
     {
         this.plugin = plugin;
         Plugin.ChatGui.ChatMessage += OnChatMessage;
+        Plugin.ChatGui.LogMessage += OnLogMessage;
     }
 
     public void Dispose()
     {
         Plugin.ChatGui.ChatMessage -= OnChatMessage;
+        Plugin.ChatGui.LogMessage -= OnLogMessage;
     }
 
     // ------------------------------------------------------------------
@@ -218,7 +220,8 @@ public sealed class AutoInviter : IDisposable
     {
         lastInvited.Clear();
         pending.Clear();
-        AddInfo("Invite cooldowns cleared");
+        declines.Clear();
+        AddInfo("Invite cooldowns and declines cleared");
     }
 
     // ------------------------------------------------------------------
@@ -288,6 +291,12 @@ public sealed class AutoInviter : IDisposable
         var key = PartyState.Key(name, worldId);
         if (members.ContainsKey(key)) return;
         if (queue.Any(c => string.Equals(c.Key, key, StringComparison.OrdinalIgnoreCase))) return;
+
+        if (Config.SkipDecliners && declines.TryGetValue(key, out var declined) && declined >= Config.DeclineLimit)
+        {
+            Skip(name, worldName, channel, text, declined == 1 ? "declined your invite" : $"declined {declined} invites");
+            return;
+        }
 
         if (pending.ContainsKey(key))
         {
@@ -617,6 +626,7 @@ public sealed class AutoInviter : IDisposable
         lastInvited[next.Key] = now;
         pending[next.Key] = (now + Config.PendingSeconds, next.Name, next.WorldName);
         LastInviteAt = now;
+        lastSent = (next.Key, next.Name, next.WorldName, now);
 
         Record(ActivityKind.Invited, next.Name, next.WorldName, next.Channel, next.Message, $"matched \"{next.Keyword}\"");
         Toasts.Push(ToastKind.Invited, next.Name, $"Invite sent · \"{next.Keyword}\" in {ChatChannels.Label(next.Channel)}", next.WorldName);

@@ -64,6 +64,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private bool resumeAfterLogin;
+    private bool zoneApplied;
 
     public Plugin()
     {
@@ -231,7 +232,11 @@ public sealed class Plugin : IDalamudPlugin
             ChangelogWindow.ShowSince(Configuration.LastSeenVersion);
     }
 
-    private void OnTerritoryChanged(uint territory) => Inviter.OnTerritoryChanged();
+    private void OnTerritoryChanged(uint territory)
+    {
+        Inviter.OnTerritoryChanged();
+        Inviter.ApplyZone(territory);
+    }
 
     private void OnLogin()
     {
@@ -241,6 +246,8 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnLogout(int type, int code)
     {
+        zoneApplied = false;
+        Inviter.ResetZone();
         if (!Inviter.Running) return;
         var remember = Configuration.WasRunning;
         Inviter.Stop("you logged out", quiet: true);
@@ -295,6 +302,13 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
+            // The zone you log in to gets the same treatment as one you travel to.
+            if (!zoneApplied && ClientState.IsLoggedIn && PlayerState.IsLoaded)
+            {
+                zoneApplied = true;
+                Inviter.ApplyZone(ClientState.TerritoryType);
+            }
+
             if (resumeAfterLogin && ClientState.IsLoggedIn && PlayerState.IsLoaded)
             {
                 resumeAfterLogin = false;

@@ -243,7 +243,7 @@ public class ConfigWindow : Window
             $"{stats.Matched} messages matched this run, {stats.Failed} invites refused by the game.");
         ImGui.SameLine(0, 8);
         Theme.StatCard(FontAwesomeIcon.UserPlus, "Joined", stats.Joined.ToString(), Theme.Good, width,
-            "Players who accepted an invite this run.");
+            stats.Declined > 0 ? $"Players who accepted an invite this run. {stats.Declined} declined." : "Players who accepted an invite this run.");
         ImGui.SameLine(0, 8);
         Theme.StatCard(FontAwesomeIcon.Ban, "Blocked", stats.Blocked.ToString(), Theme.Bad, width,
             $"Messages that matched a keyword but also a blocked word. {stats.Skipped} more were skipped for other reasons.");
@@ -414,6 +414,7 @@ public class ConfigWindow : Window
         ActivityKind.Queued => ("QUEUED", Theme.TextMuted, FontAwesomeIcon.HourglassHalf),
         ActivityKind.Joined => ("JOINED", Theme.Good, FontAwesomeIcon.UserPlus),
         ActivityKind.Left => ("LEFT", Theme.Bad, FontAwesomeIcon.UserMinus),
+        ActivityKind.Declined => ("DECLINED", Theme.Warn, FontAwesomeIcon.UserTimes),
         ActivityKind.Blocked => ("BLOCKED", Theme.Bad, FontAwesomeIcon.Ban),
         ActivityKind.Skipped => ("SKIPPED", Theme.Warn, FontAwesomeIcon.Forward),
         ActivityKind.Failed => ("FAILED", Theme.Bad, FontAwesomeIcon.ExclamationTriangle),
@@ -533,6 +534,8 @@ public class ConfigWindow : Window
 
             Theme.ClipText(dl, new Vector2(p.X + 10, p.Y + 6), w - 20, profile.Name, Theme.U32(selected ? Theme.GoldBright : Theme.Text));
             var sub = active ? "In use" : $"{profile.Keywords.Count} keywords";
+            if (profile.Zones.Count > 0)
+                sub += Config.ZoneProfiles ? $" · {profile.Zones.Count} zone{(profile.Zones.Count == 1 ? "" : "s")}" : " · zones off";
             dl.AddText(new Vector2(p.X + 10, p.Y + 26), Theme.U32(active ? Theme.Good : Theme.TextFaint), sub);
             var channels = string.Join(" ", ChatChannels.All.Where(c => profile.Channels.Contains(c.Type)).Select(c => c.Short).Take(5));
             var cs = ImGui.CalcTextSize(channels);
@@ -664,6 +667,11 @@ public class ConfigWindow : Window
         ImGui.Dummy(new Vector2(0, 8));
         Theme.SectionHeader("Channels", FontAwesomeIcon.Comments);
         DrawChannelPicker(profile);
+
+        // Zones.
+        ImGui.Dummy(new Vector2(0, 8));
+        Theme.SectionHeader("Zones", FontAwesomeIcon.MapMarkerAlt);
+        DrawProfileZones(profile);
 
         // Matching options.
         ImGui.Dummy(new Vector2(0, 8));
@@ -827,6 +835,110 @@ public class ConfigWindow : Window
         ImGui.Dummy(new Vector2(w, boxH + 6));
     }
 
+    private void ZoneMasterToggle()
+    {
+        ToggleRow("Zone profiles", Config.ZoneProfiles, v =>
+        {
+            Config.ZoneProfiles = v;
+            if (v)
+            {
+                // Act on the zone you're standing in right away, not just the next one.
+                Inviter.ResetZone();
+                Inviter.ApplyZone(Plugin.ClientState.TerritoryType);
+            }
+        }, "Master switch for everything zone profiles do on their own. Off: zones are remembered but nothing switches, starts or stops.");
+    }
+
+    private void DrawProfileZones(InviteProfile profile)
+    {
+        var here = Plugin.ClientState.TerritoryType;
+        var dl = ImGui.GetWindowDrawList();
+
+        if (profile.Zones.Count == 0)
+        {
+            ImGui.TextColored(Theme.TextFaint, "No zones. This profile is only used when you pick it.");
+        }
+        else
+        {
+            uint? remove = null;
+            var left = ImGui.GetCursorScreenPos().X;
+            var right = left + ImGui.GetContentRegionAvail().X;
+            var x = left;
+            var y = ImGui.GetCursorScreenPos().Y;
+            var h = ImGui.GetTextLineHeight() + 8f;
+            foreach (var zone in profile.Zones)
+            {
+                var label = zone == here ? $"{GameNames.Zone(zone)} · you're here" : GameNames.Zone(zone);
+                var w = ImGui.CalcTextSize(label).X + 46f;
+                if (x + w > right && x > left)
+                {
+                    x = left;
+                    y += h + 5f;
+                }
+
+                var min = new Vector2(x, y);
+                var max = new Vector2(x + w, y + h);
+                ImGui.SetCursorScreenPos(min);
+                ImGui.InvisibleButton($"##zone{zone}", new Vector2(w, h));
+                var hovered = ImGui.IsItemHovered();
+                var overX = hovered && ImGui.GetMousePos().X > max.X - 20f;
+                if (ImGui.IsItemClicked() && overX) remove = zone;
+                var color = zone == here ? Theme.Good : Theme.Gold;
+
+                dl.AddRectFilled(min, max, Theme.U32(color, hovered ? 0.24f : 0.14f), h * 0.5f);
+                dl.AddRect(min, max, Theme.U32(color, 0.5f), h * 0.5f, ImDrawFlags.None, 1f);
+                using (ImRaii.PushFont(UiBuilder.IconFont))
+                    dl.AddText(new Vector2(min.X + 9, min.Y + 4), Theme.U32(color), FontAwesomeIcon.MapMarkerAlt.ToIconString());
+                dl.AddText(new Vector2(min.X + 24, min.Y + 4), Theme.U32(Theme.Lighten(color, 0.35f)), label);
+                var cx = max.X - 12f;
+                var cy = min.Y + h * 0.5f;
+                var xc = Theme.U32(overX ? Theme.Bad : Theme.Alpha(color, 0.8f));
+                dl.AddLine(new Vector2(cx - 3.2f, cy - 3.2f), new Vector2(cx + 3.2f, cy + 3.2f), xc, 1.6f);
+                dl.AddLine(new Vector2(cx - 3.2f, cy + 3.2f), new Vector2(cx + 3.2f, cy - 3.2f), xc, 1.6f);
+                if (hovered) Theme.Tooltip($"Territory {zone}. Click the × to remove.");
+                x += w + 6f;
+            }
+
+            ImGui.SetCursorScreenPos(new Vector2(left, y + h));
+            ImGui.Dummy(new Vector2(0, 4));
+
+            if (remove is { } r)
+            {
+                profile.Zones.Remove(r);
+                changed = true;
+            }
+        }
+
+        if (here != 0 && !profile.Zones.Contains(here))
+        {
+            var owner = Inviter.ProfileForZone(here);
+            if (Theme.GhostButton($"Add this zone: {GameNames.Zone(here)}", new Vector2(0, 0), Theme.Gold))
+            {
+                // A zone belongs to one profile: take it from whoever had it.
+                foreach (var p in Config.Profiles) p.Zones.Remove(here);
+                profile.Zones.Add(here);
+                changed = true;
+            }
+            if (owner is not null && ImGui.IsItemHovered())
+                Theme.Tooltip($"It belongs to \"{owner.Name}\" now. Adding it here moves it.");
+        }
+
+        ImGui.Dummy(new Vector2(0, 4));
+        ToggleRow("Turn on when I arrive", profile.StartInZone, v => profile.StartInZone = v,
+            "Starts auto-invite by itself when you enter one of these zones. Off: it only switches profile, you press Start.");
+        ToggleRow("Turn off when I leave", profile.StopOnLeave, v => profile.StopOnLeave = v,
+            "Stops auto-invite by itself when you leave these zones.");
+
+        if (!Config.ZoneProfiles && profile.Zones.Count > 0)
+        {
+            ImGui.Dummy(new Vector2(0, 4));
+            Theme.Callout(FontAwesomeIcon.InfoCircle, "Zone profiles are off",
+                "These zones are saved, but nothing switches, starts or stops until zone profiles are turned on.", Theme.Crystal);
+            ImGui.Dummy(new Vector2(0, 2));
+            ZoneMasterToggle();
+        }
+    }
+
     // ------------------------------------------------------------------
     // Rules
     // ------------------------------------------------------------------
@@ -905,6 +1017,57 @@ public class ConfigWindow : Window
             Inviter.ClearHistory();
         if (ImGui.IsItemHovered())
             Theme.Tooltip("Clears the re-invite timers and the seats held for pending invites.");
+
+        ImGui.Dummy(new Vector2(0, 8));
+        Theme.SectionHeader("Answers to invites", FontAwesomeIcon.Reply);
+        ToggleRow("Read the game's replies", Config.ReadInviteReplies, v => Config.ReadInviteReplies = v,
+            "Reads \"X declines the party invite\" and the \"Unable to invite...\" messages, so a seat is freed at once "
+            + "instead of being held until it times out. Works in every client language.");
+        if (Config.ReadInviteReplies)
+        {
+            ToggleRow("Skip players who say no", Config.SkipDecliners, v => Config.SkipDecliners = v,
+                "Someone who declines this many times isn't invited again until the plugin reloads (or you press Forget who was invited).");
+            if (Config.SkipDecliners)
+            {
+                Row("After");
+                var limit = Config.DeclineLimit;
+                if (Theme.SliderInt("##declinelimit", ref limit, 1, 5, ControlWidth))
+                {
+                    Config.DeclineLimit = limit;
+                    changed = true;
+                }
+                ImGui.SameLine(0, 8);
+                ImGui.TextColored(Theme.TextFaint, limit == 1 ? "no" : "noes");
+            }
+
+            var benched = Inviter.Declines.Count(d => d.Value >= Config.DeclineLimit);
+            if (benched > 0)
+                ImGui.TextColored(Theme.TextFaint, $"{benched} player{(benched == 1 ? " is" : "s are")} being skipped for declining.");
+        }
+
+        ImGui.Dummy(new Vector2(0, 8));
+        Theme.SectionHeader("Zones", FontAwesomeIcon.MapMarkerAlt);
+        ZoneMasterToggle();
+        Wrapped("Each profile can claim zones (Profiles → Zones). With this on, entering one switches to that profile, and leaving "
+                + "it goes back to the one you were using. Starting and stopping on the way in and out are separate choices on "
+                + "each profile, all off unless you turn them on.");
+        var claimed = Config.Profiles.Where(p => p.Zones.Count > 0).ToList();
+        if (claimed.Count > 0)
+        {
+            ImGui.Dummy(new Vector2(0, 2));
+            foreach (var p in claimed)
+            {
+                ImGui.TextColored(Theme.Gold, p.Name);
+                ImGui.SameLine(0, 8);
+                ImGui.TextColored(Theme.TextMuted, string.Join(", ", p.Zones.Select(GameNames.Zone)));
+                var autos = (p.StartInZone ? "starts on the way in" : "") + (p.StartInZone && p.StopOnLeave ? ", " : "") + (p.StopOnLeave ? "stops on the way out" : "");
+                if (autos.Length > 0)
+                {
+                    ImGui.SameLine(0, 8);
+                    ImGui.TextColored(Theme.TextFaint, $"({autos})");
+                }
+            }
+        }
 
         ImGui.Dummy(new Vector2(0, 8));
         Theme.SectionHeader("Players", FontAwesomeIcon.UserSlash);
@@ -1022,7 +1185,7 @@ public class ConfigWindow : Window
         var stats = Inviter.Stats;
         ImGui.TextColored(Theme.TextMuted,
             $"This run: {stats.Seen} messages read, {stats.Matched} matched, {stats.Invited} invited, {stats.Joined} joined, "
-            + $"{stats.Blocked} blocked, {stats.Skipped} skipped, {stats.Failed} refused.");
+            + $"{stats.Declined} declined, {stats.Blocked} blocked, {stats.Skipped} skipped, {stats.Failed} refused.");
         ImGui.Dummy(new Vector2(0, 4));
 
         Theme.SegmentedControl("##actfilter", ref activityFilter, "All", "Invites", "Party", "Blocked & skipped");
@@ -1038,7 +1201,7 @@ public class ConfigWindow : Window
         var rows = Inviter.Feed.Latest(ActivityFeed.Capacity)
             .Where(e => activityFilter switch
             {
-                1 => e.Kind is ActivityKind.Invited or ActivityKind.Failed,
+                1 => e.Kind is ActivityKind.Invited or ActivityKind.Failed or ActivityKind.Declined,
                 2 => e.Kind is ActivityKind.Joined or ActivityKind.Left,
                 3 => e.Kind is ActivityKind.Blocked or ActivityKind.Skipped,
                 _ => true,
@@ -1278,10 +1441,13 @@ public class ConfigWindow : Window
                           + $"match all {OnOff(profile.MatchAll)}, max length {profile.MaxMessageLength}");
         sb.AppendLine($"- Settings: party size {Config.TargetPartySize}, stop when full {OnOff(Config.StopWhenFull)}, delay {Config.DelayMin:0.0}-{Config.DelayMax:0.0}s, "
                       + $"gap {Config.InviteSpacing:0.0}s, cooldown {Config.PlayerCooldown}s, pending {Config.PendingSeconds}s, method {Config.Method}, "
-                      + $"blacklist {Config.PlayerBlacklist.Count}, same world {OnOff(Config.SameWorldOnly)}");
+                      + $"blacklist {Config.PlayerBlacklist.Count}, same world {OnOff(Config.SameWorldOnly)}, replies {OnOff(Config.ReadInviteReplies)}, "
+                      + $"skip decliners {OnOff(Config.SkipDecliners)} after {Config.DeclineLimit}, zone profiles {OnOff(Config.ZoneProfiles)}");
+        sb.AppendLine($"- Zone: {GameNames.Zone(Plugin.ClientState.TerritoryType)} ({Plugin.ClientState.TerritoryType}), owned by "
+                      + $"{Inviter.ProfileForZone(Plugin.ClientState.TerritoryType)?.Name ?? "no profile"}");
         sb.AppendLine($"- State: {Inviter.State} ({Inviter.HoldReason ?? "-"}), party {party.Members} leader {OnOff(party.IsLeader)} cross-world {OnOff(party.CrossRealm)}, "
                       + $"queue {Inviter.Queue.Count}, pending {Inviter.PendingCount}, last method {Inviter.LastMethod}, frame errors {plugin.FrameErrors}");
-        sb.AppendLine($"- Run: {stats.Seen} read, {stats.Matched} matched, {stats.Invited} invited, {stats.Joined} joined, {stats.Blocked} blocked, "
+        sb.AppendLine($"- Run: {stats.Seen} read, {stats.Matched} matched, {stats.Invited} invited, {stats.Joined} joined, {stats.Declined} declined, {stats.Blocked} blocked, "
                       + $"{stats.Skipped} skipped, {stats.Failed} refused");
         sb.AppendLine($"- Generated: {DateTime.Now:yyyy-MM-dd HH:mm}");
         sb.AppendLine();

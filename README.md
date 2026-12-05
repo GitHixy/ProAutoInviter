@@ -14,7 +14,7 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV th
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![Dalamud API](https://img.shields.io/badge/Dalamud%20API-15-6FB8E0)
-![Version](https://img.shields.io/badge/version-0.1.0-D6B068)
+![Version](https://img.shields.io/badge/version-0.2.0-D6B068)
 
 ---
 
@@ -39,11 +39,16 @@ Ready-made profiles: **General LFG**, **Occult Crescent** (CEs and FATEs, tower 
 
 Say, Shout, Yell, Novice Network, tells, Free Company, PvP Team, Linkshells 1-8 and Cross-world Linkshells 1-8.
 
+### Zone profiles
+
+A profile can claim zones. With **zone profiles** on (Rules → Zones), entering one switches to that profile and leaving goes back to the one you were using. Each profile can also **turn auto-invite on when you arrive** and **off when you leave**: separate choices, all off until you turn them on.
+
 ### Rules
 
 - **Party size**: invites pause when the party (plus the invites still waiting for an answer) is full, and start again the moment someone leaves. Or have it switch itself off instead.
 - **A random wait** before every invite, and a minimum gap between invites.
 - **No re-invites** for a while after inviting someone, so a player who declined isn't invited again and again.
+- **Reads the game's replies**: a declined invite frees its seat at once, and players who say no twice aren't invited again this session. Works in every client language.
 - **Player blacklist**, by name or name@world, with one click for your current target.
 - Turn off after a number of invites, when you change zone, or remember it was on across restarts.
 

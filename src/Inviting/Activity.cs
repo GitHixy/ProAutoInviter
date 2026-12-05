@@ -12,6 +12,8 @@ public enum ActivityKind
     Queued,
     /// <summary>Someone we invited is now in the party.</summary>
     Joined,
+    /// <summary>Someone said no to an invite.</summary>
+    Declined,
     /// <summary>Someone left the party.</summary>
     Left,
     /// <summary>A keyword matched but a blocked word ruled it out.</summary>
@@ -78,11 +80,12 @@ public sealed class RunStats
     public int Blocked;
     public int Skipped;
     public int Failed;
+    public int Declined;
     public DateTime? StartedAt;
 
     public void Reset()
     {
-        Seen = Matched = Invited = Joined = Blocked = Skipped = Failed = 0;
+        Seen = Matched = Invited = Joined = Blocked = Skipped = Failed = Declined = 0;
         StartedAt = null;
     }
 }

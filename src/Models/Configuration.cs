@@ -68,6 +68,18 @@ public sealed class Configuration
     public bool RememberRunning { get; set; }
     public bool WasRunning { get; set; }
 
+    // ---------------------------------------------------------------- answers
+    /// <summary>Read the game's "declines the party invite" and "unable to invite" messages to free seats at once.</summary>
+    public bool ReadInviteReplies { get; set; } = true;
+
+    /// <summary>Stop inviting players who keep saying no, until the plugin reloads.</summary>
+    public bool SkipDecliners { get; set; } = true;
+    public int DeclineLimit { get; set; } = 2;
+
+    // ---------------------------------------------------------------- zones
+    /// <summary>Master switch for everything zone profiles do on their own.</summary>
+    public bool ZoneProfiles { get; set; }
+
     // ---------------------------------------------------------------- feedback
     public bool EchoInvites { get; set; } = true;
     public bool EchoSkips { get; set; }
@@ -130,6 +142,7 @@ public sealed class Configuration
         MaxInvitesPerRun = Math.Clamp(MaxInvitesPerRun, 0, 999);
         ChimeSound = Math.Clamp(ChimeSound, 1, 16);
         JoinChimeSound = Math.Clamp(JoinChimeSound, 1, 16);
+        DeclineLimit = Math.Clamp(DeclineLimit, 1, 5);
         ToastSeconds = Math.Clamp(ToastSeconds, 2f, 15f);
         StatusBarScale = Math.Clamp(StatusBarScale, 0.6f, 2f);
         StatusBarOpacity = Math.Clamp(StatusBarOpacity, 0.2f, 1f);
