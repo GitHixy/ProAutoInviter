@@ -66,13 +66,27 @@ jobs:
         if: steps.version.outputs.exists == 'false'
         shell: pwsh
         run: |
-          $previous = git describe --tags --abbrev=0 2>$null
-          if ($previous) {
-            $log = git log "$previous..HEAD" --no-merges --pretty=format:"- %s"
-            "## What's changed`n`n$($log -join "`n")" | Out-File notes.md -Encoding utf8
-          } else {
-            "First release." | Out-File notes.md -Encoding utf8
+          # The notes come from the in-game changelog, so GitHub, the website and the plugin agree.
+          $short = ("${{ steps.version.outputs.version }}".Split('.') | Select-Object -First 3) -join '.'
+          try {
+            $notes = & ./tools/release-notes.ps1 -Version $short
+            $found = [bool]$notes
+          } catch {
+            $found = $false
           }
+          if ($found) {
+            ($notes -join "`n") | Out-File notes.md -Encoding utf8
+          } else {
+            Write-Host "No changelog entry for $short, falling back to the commit list."
+            $previous = git describe --tags --abbrev=0 2>$null
+            if ($previous) {
+              $log = git log "$previous..HEAD" --no-merges --pretty=format:"- %s"
+              "## What's changed`n`n$($log -join "`n")" | Out-File notes.md -Encoding utf8
+            } else {
+              "First release." | Out-File notes.md -Encoding utf8
+            }
+          }
+          Get-Content notes.md
           exit 0
 
       - name: Publish release
