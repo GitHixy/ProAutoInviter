@@ -45,6 +45,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static ITargetManager TargetManager { get; private set; } = null!;
     [PluginService] public static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] public static IDtrBar DtrBar { get; private set; } = null!;
+    [PluginService] public static IAddonLifecycle AddonLifecycle { get; private set; } = null!;
 
     /// <summary>Plugin-wide logger: writes to Dalamud's log and keeps a copy for the Diagnostics page.</summary>
     public static DiagnosticsLog Log { get; } = new(() => DalamudLog);

@@ -58,6 +58,13 @@ public sealed class Configuration
     /// <summary>Turn the auto-inviter off once the party is full, instead of just pausing.</summary>
     public bool StopWhenFull { get; set; }
 
+    /// <summary>Remove party members who stay offline this long. Off unless you turn it on.</summary>
+    public bool KickOffline { get; set; }
+    public int KickOfflineMinutes { get; set; } = 5;
+
+    /// <summary>Remove offline members even while auto-invite is off.</summary>
+    public bool KickOfflineAlways { get; set; }
+
     /// <summary>Turn off after this many invites in a run (0 = no limit).</summary>
     public int MaxInvitesPerRun { get; set; }
 
@@ -143,6 +150,7 @@ public sealed class Configuration
         ChimeSound = Math.Clamp(ChimeSound, 1, 16);
         JoinChimeSound = Math.Clamp(JoinChimeSound, 1, 16);
         DeclineLimit = Math.Clamp(DeclineLimit, 1, 5);
+        KickOfflineMinutes = Math.Clamp(KickOfflineMinutes, 1, 60);
         ToastSeconds = Math.Clamp(ToastSeconds, 2f, 15f);
         StatusBarScale = Math.Clamp(StatusBarScale, 0.6f, 2f);
         StatusBarOpacity = Math.Clamp(StatusBarOpacity, 0.2f, 1f);

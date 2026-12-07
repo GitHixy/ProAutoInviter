@@ -28,6 +28,15 @@ public static class Changelog
 {
     public static readonly Release[] Releases =
     [
+        new("0.3.0", "No more empty seats",
+        [
+            new(NoteKind.Added, "Remove offline members: when someone in your party stays offline for the time you choose, "
+                                + "they're removed and the seat can be filled again. Off until you turn it on in Rules → Party."),
+            new(NoteKind.Added, "A pop-up warns you first, and anyone who comes back in time stays in the party."),
+            new(NoteKind.Added, "It only acts while auto-invite is on, unless you also turn on Also while auto-invite is off. "
+                                + "Only when you lead an ordinary party."),
+            new(NoteKind.Added, "Diagnostics lists your party members as the game sees them, online or offline."),
+        ]),
         new("0.2.1", "Quieter zone changes",
         [
             new(NoteKind.Fixed, "With a full party, the Party full pop-up no longer comes back every time you change zone. "

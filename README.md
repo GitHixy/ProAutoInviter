@@ -14,7 +14,7 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV th
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![Dalamud API](https://img.shields.io/badge/Dalamud%20API-15-6FB8E0)
-![Version](https://img.shields.io/badge/version-0.2.1-D6B068)
+![Version](https://img.shields.io/badge/version-0.3.0-D6B068)
 
 ---
 
@@ -49,6 +49,7 @@ A profile can claim zones. With **zone profiles** on (Rules → Zones), entering
 - **A random wait** before every invite, and a minimum gap between invites.
 - **No re-invites** for a while after inviting someone, so a player who declined isn't invited again and again.
 - **Reads the game's replies**: a declined invite frees its seat at once, and players who say no twice aren't invited again this session. Works in every client language.
+- **Remove offline members** (off by default): someone offline longer than the time you pick is removed from the party so the seat can be filled again. You're warned first, and anyone back in time stays. Ordinary parties you lead only.
 - **Player blacklist**, by name or name@world, with one click for your current target.
 - Turn off after a number of invites, when you change zone, or remember it was on across restarts.
 

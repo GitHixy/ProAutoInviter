@@ -969,6 +969,25 @@ public class ConfigWindow : Window
         ImGui.SameLine(0, 8);
         ImGui.TextColored(Theme.TextFaint, maxInv == 0 ? "never" : maxInv == 1 ? "invite" : "invites");
 
+        ToggleRow("Remove offline members", Config.KickOffline, v => Config.KickOffline = v,
+            "When someone in your party stays offline this long, they're removed so the seat can be filled again. "
+            + "Only when you lead an ordinary party: cross-world parties already drop players who log out. "
+            + "A pop-up warns you first, and nothing happens if they come back in time.");
+        if (Config.KickOffline)
+        {
+            Row("Offline for");
+            var minutes = Config.KickOfflineMinutes;
+            if (Theme.SliderInt("##kickmin", ref minutes, 1, 60, ControlWidth))
+            {
+                Config.KickOfflineMinutes = minutes;
+                changed = true;
+            }
+            ImGui.SameLine(0, 8);
+            ImGui.TextColored(Theme.TextFaint, minutes == 1 ? "minute" : "minutes");
+            ToggleRow("Also while auto-invite is off", Config.KickOfflineAlways, v => Config.KickOfflineAlways = v,
+                "Off: offline members are only removed while auto-invite is on.");
+        }
+
         ToggleRow("Turn off when changing zone", Config.StopOnZoneChange, v => Config.StopOnZoneChange = v,
             "Handy when a profile only makes sense in one place, like the Occult Crescent.");
         ToggleRow("Remember if it was on", Config.RememberRunning, v =>
@@ -1250,6 +1269,8 @@ public class ConfigWindow : Window
             "Writes every message read in your profile's channels to the log below, and what the rules made of it. "
             + "Useful when someone wasn't invited and you can't see why. Leave it off otherwise.");
 
+        DrawMemberStatuses();
+
         ImGui.Dummy(new Vector2(0, 8));
         Theme.SectionHeader("Feedback", FontAwesomeIcon.CommentDots);
 
@@ -1334,6 +1355,34 @@ public class ConfigWindow : Window
 
         ImGui.Dummy(new Vector2(0, 4));
         DrawLogLines();
+    }
+
+    /// <summary>The party as the game holds it, so the offline check can be seen at work.</summary>
+    private void DrawMemberStatuses()
+    {
+        var members = Inviter.MemberStatuses;
+        if (members.Count == 0) return;
+
+        ImGui.Dummy(new Vector2(0, 8));
+        Theme.SectionHeader("Party members", FontAwesomeIcon.Users);
+        if (!ImGui.BeginTable("##members", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp)) return;
+        ImGui.TableSetupColumn("Name");
+        ImGui.TableSetupColumn("Zone");
+        ImGui.TableSetupColumn("Entity");
+        ImGui.TableSetupColumn("Flags");
+        ImGui.TableSetupColumn("Seen as");
+        ImGui.TableHeadersRow();
+        foreach (var m in members)
+        {
+            ImGui.TableNextRow();
+            ImGui.TableNextColumn(); ImGui.TextColored(Theme.Text, m.Name);
+            ImGui.TableNextColumn(); ImGui.TextColored(Theme.TextMuted, m.Territory == 0 ? "-" : m.Territory.ToString());
+            ImGui.TableNextColumn(); ImGui.TextColored(Theme.TextFaint, $"{m.EntityId:X8}");
+            ImGui.TableNextColumn(); ImGui.TextColored(Theme.TextFaint, $"{m.Flags:X2}");
+            ImGui.TableNextColumn(); ImGui.TextColored(m.Offline ? Theme.Bad : Theme.Good, m.Offline ? "offline" : "online");
+        }
+
+        ImGui.EndTable();
     }
 
     private void DrawStatus()
@@ -1446,7 +1495,7 @@ public class ConfigWindow : Window
         sb.AppendLine($"- Zone: {GameNames.Zone(Plugin.ClientState.TerritoryType)} ({Plugin.ClientState.TerritoryType}), owned by "
                       + $"{Inviter.ProfileForZone(Plugin.ClientState.TerritoryType)?.Name ?? "no profile"}");
         sb.AppendLine($"- State: {Inviter.State} ({Inviter.HoldReason ?? "-"}), party {party.Members} leader {OnOff(party.IsLeader)} cross-world {OnOff(party.CrossRealm)}, "
-                      + $"queue {Inviter.Queue.Count}, pending {Inviter.PendingCount}, last method {Inviter.LastMethod}, frame errors {plugin.FrameErrors}");
+                      + $"queue {Inviter.Queue.Count}, pending {Inviter.PendingCount}, offline kick {OnOff(Config.KickOffline)} {Config.KickOfflineMinutes}m, members [{string.Join("; ", Inviter.MemberStatuses.Select(m => $"zone {m.Territory} entity {m.EntityId:X} flags {m.Flags:X2}{(m.Offline ? " offline" : "")}"))}], last method {Inviter.LastMethod}, frame errors {plugin.FrameErrors}");
         sb.AppendLine($"- Run: {stats.Seen} read, {stats.Matched} matched, {stats.Invited} invited, {stats.Joined} joined, {stats.Declined} declined, {stats.Blocked} blocked, "
                       + $"{stats.Skipped} skipped, {stats.Failed} refused");
         sb.AppendLine($"- Generated: {DateTime.Now:yyyy-MM-dd HH:mm}");

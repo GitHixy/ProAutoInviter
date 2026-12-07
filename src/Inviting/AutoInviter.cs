@@ -101,12 +101,14 @@ public sealed partial class AutoInviter : IDisposable
         this.plugin = plugin;
         Plugin.ChatGui.ChatMessage += OnChatMessage;
         Plugin.ChatGui.LogMessage += OnLogMessage;
+        HookConfirmations();
     }
 
     public void Dispose()
     {
         Plugin.ChatGui.ChatMessage -= OnChatMessage;
         Plugin.ChatGui.LogMessage -= OnLogMessage;
+        UnhookConfirmations();
     }
 
     // ------------------------------------------------------------------
@@ -395,6 +397,7 @@ public sealed partial class AutoInviter : IDisposable
             nextMemberRefresh = now + 0.5;
             RefreshMembers(now);
             TrackPending(now);
+            CheckOffline(now);
         }
 
         if (!Running)
@@ -564,6 +567,8 @@ public sealed partial class AutoInviter : IDisposable
         {
             if (current.ContainsKey(key) || string.Equals(key, self, StringComparison.OrdinalIgnoreCase)) continue;
             LastLeaveAt = now;
+            // Removed for being offline: that already has its own line and pop-up.
+            if (kicked.Remove(info.Name)) continue;
             Record(ActivityKind.Left, info.Name, info.World, XivChatType.Party, string.Empty, "left the party");
             if (Running || Config.PartyAlertsAlways)
                 Toasts.Push(ToastKind.Left, info.Name, $"Left the party · {Math.Max(current.Count, 1)}/{Config.TargetPartySize}", info.World);
