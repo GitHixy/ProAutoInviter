@@ -28,6 +28,21 @@ public static class Changelog
 {
     public static readonly Release[] Releases =
     [
+        new("0.3.1", "Smooth moves",
+        [
+            new(NoteKind.Improved, "Teleporting inside the same zone, like between aetherytes in the Occult Crescent, no longer counts "
+                                   + "as a zone change: the queue and the invites waiting for an answer are kept, and Turn off when "
+                                   + "changing zone doesn't fire."),
+            new(NoteKind.Improved, "Loading screens no longer pause it: it keeps listening, and whoever asks while the screen is black "
+                                   + "is invited as soon as it's over."),
+            new(NoteKind.Added, "The status bar glides between states: the colour fades across, the state slides out as the new one "
+                                + "slides in, and a ring of the new colour spreads from the frame."),
+            new(NoteKind.Added, "A loading look for the bar: arcs circling the power button and a light gliding along the bottom edge. "
+                                + "The top light now winds down to a stop on a pause and speeds back up after."),
+            new(NoteKind.Added, "/pai preview also takes the bar through every state, to see it all without waiting."),
+            new(NoteKind.Fixed, "Someone who asked during a loading screen could be invited without their character id, which the "
+                                + "Occult Crescent needs."),
+        ]),
         new("0.3.0", "No more empty seats",
         [
             new(NoteKind.Added, "Remove offline members: when someone in your party stays offline for the time you choose, "

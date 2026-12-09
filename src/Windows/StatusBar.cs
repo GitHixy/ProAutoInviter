@@ -21,6 +21,39 @@ public sealed class StatusBar
     private int lastMembers = -1;
     private float memberChangeAt = -10f;
     private bool memberGrew;
+    private readonly StatusMotion motion = new();
+
+    /// <summary>A tour of every state, for /pai preview, so the transitions can be seen without waiting for them.</summary>
+    private static readonly (InviterState State, float Seconds, string Sub)[] Tour =
+    [
+        (InviterState.Listening, 1.8f, "Occult Crescent"),
+        (InviterState.Inviting, 1.6f, "Occult Crescent"),
+        (InviterState.Loading, 2.6f, "Loading, still listening"),
+        (InviterState.Listening, 1.6f, "Occult Crescent"),
+        (InviterState.PartyFull, 2.2f, "The party is full"),
+        (InviterState.Unavailable, 2.0f, "In a duty"),
+        (InviterState.Listening, 1.8f, "Occult Crescent"),
+    ];
+
+    private double tourStart = double.NegativeInfinity;
+
+    public void PlayTour() => tourStart = plugin.Now;
+
+    private (InviterState State, string Sub)? TourStep()
+    {
+        var at = plugin.Now - tourStart;
+        if (at < 0) return null;
+        foreach (var step in Tour)
+        {
+            if (at < step.Seconds) return (step.State, step.Sub);
+            at -= step.Seconds;
+        }
+
+        return null;
+    }
+
+    private InviterState ShownState => TourStep()?.State ?? plugin.Inviter.State;
+    private bool ShownOn => TourStep() is not null || plugin.Inviter.Running;
 
     /// <summary>Where the bar was drawn this frame, so the pop-ups can sit under it.</summary>
     public (Vector2 Min, Vector2 Max)? LastRect { get; private set; }
@@ -32,10 +65,11 @@ public sealed class StatusBar
 
     public void ResetPosition() => resetPosition = true;
 
-    public static (string Label, Vector4 Color) Describe(Plugin plugin)
+    public static (string Label, Vector4 Color) Describe(Plugin plugin) => Describe(plugin.Inviter.State);
+
+    public static (string Label, Vector4 Color) Describe(InviterState state)
     {
-        var inviter = plugin.Inviter;
-        return inviter.State switch
+        return state switch
         {
             InviterState.Off => ("OFF", Theme.TextMuted),
             InviterState.Listening => ("LISTENING", Theme.Good),
@@ -43,6 +77,7 @@ public sealed class StatusBar
             InviterState.PartyFull => ("PARTY FULL", Theme.Gold),
             InviterState.NotLeader => ("NOT LEADER", Theme.Warn),
             InviterState.Unavailable => ("PAUSED", Theme.Warn),
+            InviterState.Loading => ("LOADING", Theme.Crystal),
             _ => ("-", Theme.TextMuted),
         };
     }
@@ -52,7 +87,7 @@ public sealed class StatusBar
         LastRect = null;
         var config = plugin.Configuration;
         if (config.StatusBar == StatusBarMode.Never) return;
-        if (config.StatusBar == StatusBarMode.WhenActive && !plugin.Inviter.Running) return;
+        if (config.StatusBar == StatusBarMode.WhenActive && !ShownOn) return;
         if (Plugin.HiddenReason is not null) return;
 
         var scale = config.StatusBarScale;
@@ -96,13 +131,23 @@ public sealed class StatusBar
         var dl = ImGui.GetWindowDrawList();
         var config = plugin.Configuration;
         var inviter = plugin.Inviter;
-        var (label, color) = Describe(plugin);
-        var on = inviter.Running;
-        var t = Theme.Time;
+        var (label, _) = Describe(ShownState);
+        var on = ShownOn;
         var max = p + size;
         var r = 10f * scale;
         var opacity = config.StatusBarOpacity;
         var reduced = plugin.ReducedMotion;
+
+        var stateText = ShownState switch
+        {
+            InviterState.Inviting when inviter.Queue.Count > 0 => $"INVITING {inviter.Queue.Count}",
+            InviterState.Loading => StatusMotion.Dots(label, reduced),
+            _ => label,
+        };
+        var profile = config.ActiveProfile?.Name ?? "No profile";
+        var sub = TourStep()?.Sub ?? (inviter.HoldReason is { } hold && on ? Capitalize(hold) : profile);
+        UpdateMotion(sub, reduced);
+        var color = motion.Color;
 
         DrawFrame(dl, p, max, r, color, on, opacity, scale, reduced);
 
@@ -116,17 +161,9 @@ public sealed class StatusBar
         var x = p.X + 56f * scale;
         dl.AddText(font, fs * 0.7f * scale, new Vector2(x, p.Y + 7f * scale), Theme.U32(Theme.TextMuted, opacity), "AUTO-INVITE");
 
-        var stateText = label;
-        if (inviter.State == InviterState.Inviting && inviter.Queue.Count > 0)
-            stateText = $"INVITING {inviter.Queue.Count}";
         var stateSize = fs * 1.12f * scale;
-        dl.AddText(font, stateSize, new Vector2(x, p.Y + 17f * scale), Theme.U32(color, opacity), stateText);
-        // A little bold: the same text again, half a pixel over.
-        dl.AddText(font, stateSize, new Vector2(x + 0.6f, p.Y + 17f * scale), Theme.U32(color, 0.5f * opacity), stateText);
-
-        var profile = config.ActiveProfile?.Name ?? "No profile";
-        var sub = inviter.HoldReason is { } hold && on ? Capitalize(hold) : profile;
-        Theme.ClipText(dl, new Vector2(x, p.Y + 37f * scale), 150f * scale, sub, Theme.U32(Theme.TextFaint, opacity));
+        motion.DrawWord(dl, font, stateSize, new Vector2(x, p.Y + 17f * scale), 160f * scale, stateText, opacity, bold: true);
+        motion.DrawSub(dl, new Vector2(x, p.Y + 37f * scale), 150f * scale, sub, Theme.TextFaint, opacity);
 
         // Party seats.
         DrawPips(dl, new Vector2(max.X - 14f * scale, p.Y + 19f * scale), scale, opacity, reduced);
@@ -158,23 +195,33 @@ public sealed class StatusBar
         var dl = ImGui.GetWindowDrawList();
         var config = plugin.Configuration;
         var inviter = plugin.Inviter;
-        var (label, color) = Describe(plugin);
+        var (label, _) = Describe(ShownState);
         var max = p + size;
         var opacity = config.StatusBarOpacity;
         var reduced = plugin.ReducedMotion;
+        if (ShownState == InviterState.Loading) label = StatusMotion.Dots(label, reduced);
+        UpdateMotion(string.Empty, reduced);
+        var color = motion.Color;
 
-        DrawFrame(dl, p, max, size.Y * 0.5f, color, inviter.Running, opacity, scale, reduced);
-        PowerButton(dl, new Vector2(p.X + size.Y * 0.5f, p.Y + size.Y * 0.5f), 13f * scale, color, inviter.Running, scale, reduced);
+        DrawFrame(dl, p, max, size.Y * 0.5f, color, ShownOn, opacity, scale, reduced);
+        PowerButton(dl, new Vector2(p.X + size.Y * 0.5f, p.Y + size.Y * 0.5f), 13f * scale, color, ShownOn, scale, reduced);
 
         var font = ImGui.GetFont();
         var fs = ImGui.GetFontSize() * scale;
-        dl.AddText(font, fs, new Vector2(p.X + 40f * scale, p.Y + (size.Y - fs) * 0.5f), Theme.U32(color, opacity), label);
+        motion.DrawWord(dl, font, fs, new Vector2(p.X + 40f * scale, p.Y + (size.Y - fs) * 0.5f), 100f * scale, label, opacity, bold: false);
 
         var stats = $"{inviter.Party.Members}/{config.TargetPartySize}";
         var sw = Theme.Measure(font, fs * 0.9f, stats).X;
         dl.AddText(font, fs * 0.9f, new Vector2(max.X - sw - 16f * scale, p.Y + (size.Y - fs * 0.9f) * 0.5f), Theme.U32(Theme.Text, 0.85f * opacity), stats);
 
         HoverTooltip(p, max);
+    }
+
+    private void UpdateMotion(string sub, bool reduced)
+    {
+        var state = ShownState;
+        var (label, color) = Describe(state);
+        motion.Update(state, state == InviterState.Loading ? StatusMotion.Dots(label, reduced) : label, sub, color, ShownOn, reduced);
     }
 
     private void DrawFrame(ImDrawListPtr dl, Vector2 p, Vector2 max, float r, Vector4 color, bool on, float opacity, float scale, bool reduced)
@@ -195,25 +242,50 @@ public sealed class StatusBar
         var glow = on && !reduced ? 0.5f + 0.5f * MathF.Sin(t * 2.2f) : 0f;
         dl.AddRect(p, max, Theme.U32(Theme.Mix(Theme.Line, color, on ? 0.55f + glow * 0.25f : 0.15f), opacity), r, ImDrawFlags.None, 1f + inviteFlash);
 
-        if (inviter.State == InviterState.PartyFull)
+        // A change of state sends a ring of the new colour out from the frame.
+        if (motion.Bloom > 0f)
+        {
+            var b = motion.Bloom;
+            var grow = (1f - b) * 7f * scale;
+            dl.AddRect(p - new Vector2(grow, grow), max + new Vector2(grow, grow), Theme.U32(color, b * 0.55f * opacity), r + grow, ImDrawFlags.None, 1.6f * scale);
+            dl.AddRectFilled(p, max, Theme.U32(color, b * 0.08f * opacity), r);
+        }
+
+        // Loading: a light glides back and forth along the bottom edge.
+        if (motion.Loading > 0.01f && !reduced)
+        {
+            var a = motion.Loading;
+            var swing = 0.5f - 0.5f * MathF.Cos(t * 2.4f);
+            var width = (size.X - r * 2) * 0.28f;
+            var lx = p.X + r + (size.X - r * 2 - width) * swing;
+            var ly = max.Y - 2.2f * scale;
+            dl.AddRectFilled(new Vector2(p.X + r, ly), new Vector2(max.X - r, ly + 1.4f * scale), Theme.U32(color, 0.12f * a * opacity));
+            dl.AddRectFilledMultiColor(new Vector2(lx, ly), new Vector2(lx + width * 0.5f, ly + 1.4f * scale),
+                Theme.U32(color, 0f), Theme.U32(color, 0.9f * a * opacity), Theme.U32(color, 0.9f * a * opacity), Theme.U32(color, 0f));
+            dl.AddRectFilledMultiColor(new Vector2(lx + width * 0.5f, ly), new Vector2(lx + width, ly + 1.4f * scale),
+                Theme.U32(color, 0.9f * a * opacity), Theme.U32(color, 0f), Theme.U32(color, 0f), Theme.U32(color, 0.9f * a * opacity));
+        }
+
+        if (ShownState == InviterState.PartyFull)
         {
             // Full party: a slow brass halo round the frame.
             var halo = reduced ? 0.5f : 0.5f + 0.5f * MathF.Sin(t * 3f);
             dl.AddRect(p - new Vector2(2, 2), max + new Vector2(2, 2), Theme.U32(Theme.Gold, (0.15f + halo * 0.3f) * opacity), r + 2, ImDrawFlags.None, 1.5f);
         }
 
-        // A light that sweeps along the top edge while listening, faster while inviting.
-        if (on && !reduced && inviter.State is InviterState.Listening or InviterState.Inviting)
+        // A light that sweeps along the top edge while listening, faster while inviting. It keeps its
+        // momentum: on a pause it coasts to a stop and fades, and picks up speed again after.
+        if (motion.SweepAlpha > 0.01f)
         {
-            var speed = inviter.State == InviterState.Inviting ? 0.9f : 0.33f;
-            var phase = (t * speed) % 1f;
+            var phase = motion.SweepPhase;
+            var sweep = motion.SweepAlpha * opacity;
             var sx = p.X + r + (size.X - r * 2) * phase;
             var half = 42f * scale;
             var y = p.Y + 0.5f;
             dl.AddRectFilledMultiColor(new Vector2(Math.Max(sx - half, p.X + r), y), new Vector2(sx, y + 1.6f),
-                Theme.U32(color, 0f), Theme.U32(color, 0.95f * opacity), Theme.U32(color, 0.95f * opacity), Theme.U32(color, 0f));
+                Theme.U32(color, 0f), Theme.U32(color, 0.95f * sweep), Theme.U32(color, 0.95f * sweep), Theme.U32(color, 0f));
             dl.AddRectFilledMultiColor(new Vector2(sx, y), new Vector2(Math.Min(sx + half, max.X - r), y + 1.6f),
-                Theme.U32(color, 0.95f * opacity), Theme.U32(color, 0f), Theme.U32(color, 0f), Theme.U32(color, 0.95f * opacity));
+                Theme.U32(color, 0.95f * sweep), Theme.U32(color, 0f), Theme.U32(color, 0f), Theme.U32(color, 0.95f * sweep));
         }
     }
 
@@ -229,11 +301,27 @@ public sealed class StatusBar
 
         if (on && !reduced)
         {
-            // Breathing rings while it listens.
-            for (var k = 0; k < 2; k++)
+            // Breathing rings while it listens; they ebb away on a pause or a loading screen.
+            var breathe = (1f - motion.Loading) * (1f - motion.Paused * 0.75f);
+            for (var k = 0; k < 2 && breathe > 0.01f; k++)
             {
                 var ph = (t * 0.7f + k * 0.5f) % 1f;
-                dl.AddCircle(c, radius + ph * 9f * scale, Theme.U32(color, (1f - ph) * 0.45f), 32, 1.4f * scale);
+                dl.AddCircle(c, radius + ph * 9f * scale, Theme.U32(color, (1f - ph) * 0.45f * breathe), 32, 1.4f * scale);
+            }
+
+            // Loading: two arcs chase each other round the button.
+            if (motion.Loading > 0.01f)
+            {
+                var a = motion.Loading;
+                var ring = radius + 4.5f * scale;
+                for (var k = 0; k < 2; k++)
+                {
+                    var start = t * 4.2f + k * MathF.PI;
+                    var span = 0.9f + 0.5f * MathF.Sin(t * 2.1f);
+                    dl.PathClear();
+                    dl.PathArcTo(c, ring, start, start + span, 18);
+                    dl.PathStroke(Theme.U32(color, 0.85f * a), ImDrawFlags.None, 1.8f * scale);
+                }
             }
         }
 

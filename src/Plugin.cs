@@ -204,7 +204,7 @@ public sealed class Plugin : IDalamudPlugin
         ChatGui.Print($"Now using \"{profile.Name}\".", "ProAutoInviter");
     }
 
-    /// <summary>One of every pop-up, so the look can be judged without waiting for a party.</summary>
+    /// <summary>One of every pop-up and a tour of the bar's states, so the look can be judged without waiting for a party.</summary>
     public void PlayPreview()
     {
         var t = Inviter.Toasts;
@@ -214,6 +214,7 @@ public sealed class Plugin : IDalamudPlugin
         t.Push(ToastKind.Left, "Kaito Ironveil", $"Left the party · 3/{seats}", "Odin");
         t.Push(ToastKind.PartyFull, "Party full", "Invites paused until someone leaves");
         t.Push(ToastKind.Resumed, "A seat opened up", $"Inviting again · 7/{seats}");
+        StatusBar.PlayTour();
     }
 
     private void OpenConfigUi() => ConfigWindow.IsOpen = true;
@@ -235,7 +236,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnTerritoryChanged(uint territory)
     {
-        Inviter.OnTerritoryChanged();
+        Inviter.OnTerritoryChanged(territory);
         Inviter.ApplyZone(territory);
     }
 

@@ -22,6 +22,8 @@ public enum InviterState
     PartyFull,
     NotLeader,
     Unavailable,
+    /// <summary>A loading screen: still listening, invites go out once it's over.</summary>
+    Loading,
 }
 
 /// <summary>A player whose message matched, waiting for their invite to go out.</summary>
@@ -62,6 +64,9 @@ public sealed partial class AutoInviter : IDisposable
     private Dictionary<string, PartyMemberInfo> members = new(StringComparer.OrdinalIgnoreCase);
     private double nextMemberRefresh;
     private double membersSettleAt;
+
+    /// <summary>The last frame a loading screen was up.</summary>
+    private double lastLoadingAt = double.NegativeInfinity;
     /// <summary>
     /// The last hold the user was told about (party full, not leader) or the running state after it.
     /// Short pauses like loading a zone don't overwrite it, so coming back from one doesn't repeat the pop-up.
@@ -212,8 +217,16 @@ public sealed partial class AutoInviter : IDisposable
             Stop(problem.TrimEnd('.'));
     }
 
-    public void OnTerritoryChanged()
+    public void OnTerritoryChanged(uint territory)
     {
+        // A teleport inside the same zone (an aetheryte in the Occult Crescent, say) isn't a zone change:
+        // keep the queue and the invites waiting for an answer, and don't stop.
+        if (territory != 0 && territory == lastZone)
+        {
+            membersSettleAt = Math.Max(membersSettleAt, plugin.Now + 3);
+            return;
+        }
+
         queue.Clear();
         pending.Clear();
         // Party lists flicker while the new zone loads; don't read that as people leaving.
@@ -407,6 +420,12 @@ public sealed partial class AutoInviter : IDisposable
             return;
         }
 
+        var loading = IsLoading();
+        if (loading) lastLoadingAt = now;
+
+        // Chat keeps coming in during a loading screen: keep finding out who wrote it.
+        ResolveIds(now);
+
         var unavailable = Unavailable();
         if (unavailable is not null)
         {
@@ -414,10 +433,13 @@ public sealed partial class AutoInviter : IDisposable
             return;
         }
 
-        // The party list flickers for a few seconds after a zone loads: wait before reading it as full or open.
-        if (now < membersSettleAt)
+        // Still listening while it loads. The party list flickers for a few seconds after, so wait
+        // for it before reading it as full or open; whoever asked meanwhile is invited right after.
+        if (loading || now < membersSettleAt)
         {
-            Hold(InviterState.Unavailable, "the zone is still loading");
+            Hold(InviterState.Loading, queue.Count > 0
+                ? $"loading, {queue.Count} to invite once it's done"
+                : "loading, still listening");
             return;
         }
 
@@ -451,15 +473,16 @@ public sealed partial class AutoInviter : IDisposable
             Toasts.Push(ToastKind.Resumed, "A seat opened up", $"Inviting again · {Party.Members}/{Config.TargetPartySize}");
         lastState = State;
 
-        ResolveIds(now);
         SendDue(now);
     }
+
+    public static bool IsLoading()
+        => Plugin.Condition[ConditionFlag.BetweenAreas] || Plugin.Condition[ConditionFlag.BetweenAreas51];
 
     private static string? Unavailable()
     {
         if (!Plugin.ClientState.IsLoggedIn) return "not logged in";
         if (Plugin.ClientState.IsPvP) return "off in PvP";
-        if (Plugin.Condition[ConditionFlag.BetweenAreas] || Plugin.Condition[ConditionFlag.BetweenAreas51]) return "changing zone";
         if (Plugin.Condition[ConditionFlag.BoundByDuty56] && !IsFieldOperation()) return "in a duty";
         return null;
     }
@@ -483,7 +506,7 @@ public sealed partial class AutoInviter : IDisposable
         else if (state == InviterState.NotLeader && lastState != InviterState.NotLeader)
             Toasts.Push(ToastKind.Failed, "Not the party leader", "Invites paused until you lead again");
 
-        if (state != InviterState.Unavailable)
+        if (state is not (InviterState.Unavailable or InviterState.Loading))
             lastState = state;
         State = state;
         HoldReason = reason;
@@ -583,7 +606,8 @@ public sealed partial class AutoInviter : IDisposable
         {
             if (c.ContentId != 0) continue;
             // The log only needs a frame or two; after a few seconds it isn't going to turn up.
-            if (now - c.SeenAt > 4) continue;
+            // A loading screen restarts the clock: nobody is in the object table until it's over.
+            if (now - Math.Max(c.SeenAt, lastLoadingAt) > 4) continue;
 
             var (contentId, entityId) = SenderResolver.FromObjectTable(c.Name, c.WorldId);
             if (contentId == 0)

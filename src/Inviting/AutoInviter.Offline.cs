@@ -65,7 +65,7 @@ public sealed partial class AutoInviter
 
         var watching = Config.KickOffline && (Running || Config.KickOfflineAlways)
                        && Party.InParty && Party.IsLeader && !Party.CrossRealm
-                       && now >= membersSettleAt && Unavailable() is null;
+                       && now >= membersSettleAt && !IsLoading() && Unavailable() is null;
         if (!watching)
         {
             offlineSince.Clear();
