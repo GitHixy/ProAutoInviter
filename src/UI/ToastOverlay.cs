@@ -43,7 +43,8 @@ public sealed class ToastOverlay
         var config = plugin.Configuration;
         var feed = plugin.Inviter.Toasts;
         feed.Expire(config.ToastSeconds);
-        if (!config.ShowToasts || feed.Items.Count == 0) return;
+        var watches = plugin.Inviter.OfflineWatches;
+        if (!config.ShowToasts || (feed.Items.Count == 0 && watches.Count == 0)) return;
 
         var scale = config.StatusBarScale;
         var width = 300f * scale;
@@ -58,14 +59,18 @@ public sealed class ToastOverlay
         {
             var below = rect.Max.Y + gap;
             var x = Math.Clamp(rect.Min.X, viewport.Pos.X + 8, viewport.Pos.X + viewport.Size.X - width - 8);
-            var growUp = below + (height + gap) * ToastFeed.MaxVisible > viewport.Pos.Y + viewport.Size.Y;
+            var growUp = below + (height + gap) * (ToastFeed.MaxVisible + watches.Count) > viewport.Pos.Y + viewport.Size.Y;
             anchor = growUp ? new Vector2(x, rect.Min.Y - gap - height) : new Vector2(x, below);
-            DrawStack(anchor, width, height, gap, growUp ? -1 : 1, scale);
+            var direction = growUp ? -1 : 1;
+            // The offline countdowns stay put nearest the bar; the pop-ups stack on after them.
+            var used = DrawWatches(anchor, width, height, gap, direction, scale);
+            DrawStack(anchor + new Vector2(0, direction * used), width, height, gap, direction, scale);
         }
         else
         {
             anchor = new Vector2(viewport.Pos.X + viewport.Size.X - width - 24f, viewport.Pos.Y + viewport.Size.Y * 0.16f);
-            DrawStack(anchor, width, height, gap, 1, scale);
+            var used = DrawWatches(anchor, width, height, gap, 1, scale);
+            DrawStack(anchor + new Vector2(0, used), width, height, gap, 1, scale);
         }
     }
 
@@ -177,6 +182,143 @@ public sealed class ToastOverlay
         // Remaining lifetime as a hairline along the bottom.
         var barY = max.Y - 2.5f * scale;
         dl.AddRectFilled(new Vector2(p.X + r, barY), new Vector2(p.X + r + (size.X - r * 2) * life, barY + 1.5f * scale), Theme.U32(color, 0.55f * alpha), 1f);
+    }
+
+    // ------------------------------------------------------------------
+    // Offline countdowns
+    // ------------------------------------------------------------------
+
+    /// <summary>Draws the offline countdowns and returns how much room they took, in pixels.</summary>
+    private float DrawWatches(Vector2 anchor, float width, float height, float gap, int direction, float scale)
+    {
+        var watches = plugin.Inviter.OfflineWatches;
+        if (watches.Count == 0) return 0f;
+
+        var dl = ImGui.GetForegroundDrawList();
+        var now = plugin.Now;
+        var reduced = plugin.ReducedMotion;
+        var used = 0f;
+
+        foreach (var w in watches)
+        {
+            var age = (float)(now - w.ShownAt);
+            var enter = reduced ? 1f : Ease(Math.Clamp(age / Enter, 0f, 1f));
+            var exit = w.End == OfflineEnd.None
+                ? 1f
+                : Math.Clamp((float)((AutoInviter.WatchLinger - (now - w.EndedAt)) / 0.6), 0f, 1f);
+            var alpha = enter * exit;
+            var slide = reduced ? 0f : (1f - enter) * 46f * scale;
+
+            var pos = new Vector2(anchor.X + slide, anchor.Y + direction * used);
+            DrawWatchCard(dl, w, pos, new Vector2(width, height), alpha, now, scale, reduced);
+
+            // On the way out the card folds its space away, so the ones after it close the gap smoothly.
+            used += (height + gap) * (reduced ? (exit > 0 ? 1f : 0f) : enter * Ease(exit));
+        }
+
+        return used;
+    }
+
+    private static void DrawWatchCard(ImDrawListPtr dl, OfflineWatch w, Vector2 p, Vector2 size, float alpha, double now, float scale, bool reduced)
+    {
+        if (alpha <= 0.01f) return;
+
+        var t = (float)now;
+        var remaining = Math.Max(0.0, w.RemovesAt - now);
+        var frac = w.Limit <= 0 ? 0f : (float)Math.Clamp(remaining / w.Limit, 0.0, 1.0);
+        var sinceEnd = (float)(now - w.EndedAt);
+        var running = w.End == OfflineEnd.None;
+
+        // Amber with plenty of time, turning red as it runs out; the last ten seconds throb.
+        var urgent = running && remaining <= 10;
+        var throb = urgent && !reduced ? 0.5f + 0.5f * MathF.Sin(t * 9f) : 0f;
+        var (color, icon, tag, sub) = w.End switch
+        {
+            OfflineEnd.Removed => (Theme.Bad, FontAwesomeIcon.UserSlash, "REMOVED", $"Removed after {Clock(w.Limit)} offline"),
+            OfflineEnd.BackOnline => (Theme.Good, FontAwesomeIcon.UserCheck, "BACK ONLINE", "Stays in the party"),
+            OfflineEnd.Dropped => (Theme.TextMuted, FontAwesomeIcon.UserClock, "OFFLINE", "Countdown stopped"),
+            _ => (Theme.Mix(Theme.Warn, Theme.Bad, Math.Clamp(1f - frac * 1.6f, 0f, 1f)), FontAwesomeIcon.UserClock, "OFFLINE",
+                  remaining <= 0 ? "Removing..." : $"Offline for {Clock(now - w.Since)}"),
+        };
+
+        var max = p + size;
+        var r = 8f * scale;
+
+        for (var s = 1; s <= 3; s++)
+            dl.AddRectFilled(p + new Vector2(0, s * 1.5f), max + new Vector2(s, s * 2f), Theme.U32(new Vector4(0, 0, 0, 1), 0.10f * alpha), r + s);
+
+        dl.AddRectFilled(p, max, Theme.U32(Theme.Ink, alpha), r);
+        dl.AddRectFilledMultiColor(p, max,
+            Theme.U32(color, (0.20f + throb * 0.12f) * alpha), Theme.U32(color, 0.02f * alpha),
+            Theme.U32(color, 0.0f), Theme.U32(color, 0.08f * alpha));
+
+        // The moment it ends, the border flares in the closing colour.
+        var flare = running || reduced ? 0f : MathF.Max(0f, 1f - sinceEnd / 0.7f);
+        dl.AddRect(p, max, Theme.U32(color, (0.5f + throb * 0.35f + flare * 0.5f) * alpha), r, ImDrawFlags.None, 1f + throb * 0.8f + flare * 1.4f);
+        dl.AddRectFilled(new Vector2(p.X, p.Y + 7 * scale), new Vector2(p.X + 3f * scale, max.Y - 7 * scale), Theme.U32(color, alpha), 1.5f);
+
+        // Medallion, ringed by the time left.
+        var c = new Vector2(p.X + 28f * scale, p.Y + size.Y * 0.5f);
+        var mr = 15f * scale;
+        if (flare > 0f)
+            dl.AddCircle(c, mr + (1f - flare) * 24f * scale, Theme.U32(color, flare * 0.85f * alpha), 40, 2f * scale);
+
+        dl.AddCircleFilled(c, mr + 3f * scale, Theme.U32(color, 0.12f * alpha), 32);
+        dl.AddCircleFilled(c, mr, Theme.U32(Theme.Panel, alpha), 32);
+        dl.AddCircle(c, mr, Theme.U32(color, 0.25f * alpha), 32, 1.2f * scale);
+        var arc = running ? frac : w.End == OfflineEnd.BackOnline ? 1f : 0f;
+        if (arc > 0.002f)
+        {
+            dl.PathClear();
+            dl.PathArcTo(c, mr, -MathF.PI * 0.5f, -MathF.PI * 0.5f + MathF.PI * 2f * arc, 40);
+            dl.PathStroke(Theme.U32(color, 0.95f * alpha), ImDrawFlags.None, 2.2f * scale);
+        }
+
+        var iconSize = 14f * scale;
+        var glyph = icon.ToIconString();
+        var gs = Theme.Measure(UiBuilder.IconFont, iconSize, glyph);
+        dl.AddText(UiBuilder.IconFont, iconSize, c - gs * 0.5f, Theme.U32(Theme.Lighten(color, 0.3f), alpha), glyph);
+
+        // The countdown itself, big on the right while it runs.
+        var body = ImGui.GetFont();
+        var baseSize = ImGui.GetFontSize();
+        var right = max.X - 12f * scale;
+        var countW = 0f;
+        if (running)
+        {
+            // A small caption over the time, both right-aligned, on the same lines as the tag and the name.
+            var caption = "REMOVED IN";
+            var capSize = baseSize * 0.66f * scale;
+            var capW = Theme.Measure(body, capSize, caption).X;
+            dl.AddText(body, capSize, new Vector2(right - capW, p.Y + 6.5f * scale), Theme.U32(Theme.TextFaint, alpha), caption);
+
+            var count = Clock(remaining);
+            var countSize = baseSize * 1.05f * scale;
+            var countW2 = Theme.Measure(body, countSize, count).X;
+            var countColor = Theme.Mix(Theme.Text, Theme.Lighten(color, 0.2f), 0.55f + throb * 0.45f);
+            dl.AddText(body, countSize, new Vector2(right - countW2, p.Y + 17f * scale), Theme.U32(countColor, alpha), count);
+            countW = MathF.Max(capW, countW2) + 10f * scale;
+        }
+
+        var textX = p.X + 52f * scale;
+        var textW = right - countW - textX;
+        dl.AddText(body, baseSize * 0.72f * scale, new Vector2(textX, p.Y + 6f * scale), Theme.U32(color, 0.95f * alpha), tag);
+        ClipText(dl, body, baseSize * scale, new Vector2(textX, p.Y + 17f * scale), textW, w.Name, Theme.U32(Theme.Text, alpha));
+        ClipText(dl, body, baseSize * 0.82f * scale, new Vector2(textX, p.Y + 34f * scale), textW, sub, Theme.U32(Theme.TextMuted, alpha));
+
+        // Time left as a line draining along the bottom.
+        var barY = max.Y - 2.5f * scale;
+        var line = running ? frac : w.End == OfflineEnd.BackOnline ? 1f : 0f;
+        dl.AddRectFilled(new Vector2(p.X + r, barY), new Vector2(max.X - r, barY + 1.5f * scale), Theme.U32(color, 0.12f * alpha), 1f);
+        if (line > 0f)
+            dl.AddRectFilled(new Vector2(p.X + r, barY), new Vector2(p.X + r + (size.X - r * 2) * line, barY + 1.5f * scale), Theme.U32(color, 0.75f * alpha), 1f);
+    }
+
+    /// <summary>Seconds as m:ss.</summary>
+    private static string Clock(double seconds)
+    {
+        var s = (int)Math.Ceiling(Math.Max(0, seconds));
+        return $"{s / 60}:{s % 60:00}";
     }
 
     private static void ClipText(ImDrawListPtr dl, ImFontPtr font, float size, Vector2 pos, float maxWidth, string text, uint color)

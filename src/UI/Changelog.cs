@@ -28,6 +28,16 @@ public static class Changelog
 {
     public static readonly Release[] Releases =
     [
+        new("0.3.2", "Watch the clock",
+        [
+            new(NoteKind.Added, "Offline party members get a banner under the status bar that stays up with a countdown to their "
+                                + "removal, turning from amber to red as time runs out."),
+            new(NoteKind.Added, "The banner shows how it ended: Removed, Back online, or Countdown stopped if they left on their "
+                                + "own. You can see exactly when someone is removed."),
+            new(NoteKind.Added, "/pai preview shows two sample countdowns: one comes back in time, one runs out."),
+            new(NoteKind.Changed, "The one-off Offline, Back online and Removed pop-ups are replaced by the banner. The Activity feed "
+                                  + "still lists them."),
+        ]),
         new("0.3.1", "Smooth moves",
         [
             new(NoteKind.Improved, "Teleporting inside the same zone, like between aetherytes in the Occult Crescent, no longer counts "

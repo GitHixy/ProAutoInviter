@@ -12,6 +12,37 @@ namespace ProAutoInviter.Inviting;
 /// <summary>One party member as the game's own party list has them, for the offline check and Diagnostics.</summary>
 public readonly record struct MemberStatus(string Name, ulong ContentId, uint EntityId, ushort Territory, byte Flags, bool Offline);
 
+/// <summary>How an offline countdown ended.</summary>
+public enum OfflineEnd
+{
+    None,
+    Removed,
+    BackOnline,
+    /// <summary>They left by themselves, or the watch stopped (auto-invite off, no longer leader...).</summary>
+    Dropped,
+}
+
+/// <summary>One offline party member being counted down, for the banner under the status bar.</summary>
+public sealed class OfflineWatch
+{
+    public required ulong ContentId { get; init; }
+    public required string Name { get; init; }
+    /// <summary>When they went offline, on the plugin clock.</summary>
+    public required double Since { get; init; }
+    /// <summary>When the banner appeared.</summary>
+    public required double ShownAt { get; init; }
+    /// <summary>Seconds offline before removal; follows the setting if it's changed meanwhile.</summary>
+    public double Limit { get; set; }
+    public OfflineEnd End { get; set; }
+    public double EndedAt { get; set; }
+
+    /// <summary>A made-up one for /pai preview, coming back online at this time (or removed when its time runs out).</summary>
+    public double? PreviewBackAt { get; init; }
+    public bool Preview { get; init; }
+
+    public double RemovesAt => Since + Limit;
+}
+
 /// <summary>
 /// Removing party members who stay offline. Only in ordinary parties (cross-world parties drop
 /// players who log out by themselves) and only when you lead.
@@ -27,6 +58,14 @@ public sealed partial class AutoInviter
     private readonly Dictionary<ulong, double> offlineSince = [];
     private readonly HashSet<ulong> offlineAnnounced = [];
     private (string Name, double At)? kickAwaitingConfirm;
+    private readonly List<OfflineWatch> watches = [];
+
+    /// <summary>The offline countdowns, running and just ended, oldest first.</summary>
+    public IReadOnlyList<OfflineWatch> OfflineWatches => watches;
+
+    /// <summary>How long an ended countdown stays up, showing how it ended.</summary>
+    public const double WatchLinger = 3.5;
+
     private readonly HashSet<string> kicked = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The party as the game holds it, refreshed with the member list.</summary>
@@ -66,10 +105,20 @@ public sealed partial class AutoInviter
         var watching = Config.KickOffline && (Running || Config.KickOfflineAlways)
                        && Party.InParty && Party.IsLeader && !Party.CrossRealm
                        && now >= membersSettleAt && !IsLoading() && Unavailable() is null;
+        watches.RemoveAll(w => w.End != OfflineEnd.None && now - w.EndedAt > WatchLinger);
+        foreach (var w in watches)
+        {
+            if (!w.Preview || w.End != OfflineEnd.None) continue;
+            if (w.PreviewBackAt is { } back && now >= back) { w.End = OfflineEnd.BackOnline; w.EndedAt = now; }
+            else if (now >= w.RemovesAt) { w.End = OfflineEnd.Removed; w.EndedAt = now; }
+        }
+
         if (!watching)
         {
             offlineSince.Clear();
             offlineAnnounced.Clear();
+            foreach (var w in watches)
+                if (!w.Preview) EndWatch(w.ContentId, OfflineEnd.Dropped, now);
             return;
         }
 
@@ -83,7 +132,10 @@ public sealed partial class AutoInviter
             if (!m.Offline)
             {
                 if (offlineSince.Remove(m.ContentId) && offlineAnnounced.Remove(m.ContentId))
-                    Toasts.Push(ToastKind.Joined, m.Name, "Back online");
+                {
+                    Record(ActivityKind.Joined, m.Name, string.Empty, XivChatType.Party, string.Empty, "back online");
+                    EndWatch(m.ContentId, OfflineEnd.BackOnline, now);
+                }
                 continue;
             }
 
@@ -96,13 +148,17 @@ public sealed partial class AutoInviter
             var limit = Config.KickOfflineMinutes * 60.0;
             var offlineFor = now - since;
 
-            // Say so once they've been gone a little while, so a quick reconnect stays quiet.
-            if (offlineFor >= Math.Min(30, limit / 2) && offlineAnnounced.Add(m.ContentId))
+            // Show the countdown once they've been gone a little while, so a quick reconnect stays quiet.
+            if (offlineFor >= Math.Min(15, limit / 4) && offlineAnnounced.Add(m.ContentId))
             {
                 Record(ActivityKind.Info, m.Name, string.Empty, XivChatType.Party, string.Empty,
                     $"offline, removed from the party in {FormatAgo(limit - offlineFor)} unless they come back");
-                Toasts.Push(ToastKind.Left, m.Name, $"Offline · removed in {FormatAgo(limit - offlineFor)}");
+                watches.RemoveAll(w => w.ContentId == m.ContentId);
+                watches.Add(new OfflineWatch { ContentId = m.ContentId, Name = m.Name, Since = since, ShownAt = now, Limit = limit });
             }
+
+            foreach (var w in watches)
+                if (w.ContentId == m.ContentId && w.End == OfflineEnd.None) w.Limit = limit;
 
             if (offlineFor < limit || kickAwaitingConfirm is not null) continue;
 
@@ -114,6 +170,11 @@ public sealed partial class AutoInviter
 
         foreach (var id in new List<ulong>(offlineSince.Keys))
             if (!seen.Contains(id)) { offlineSince.Remove(id); offlineAnnounced.Remove(id); }
+
+        // Gone from the party without us removing them: they left, or someone else did it.
+        foreach (var w in watches)
+            if (w.End == OfflineEnd.None && !w.Preview && !seen.Contains(w.ContentId))
+                EndWatch(w.ContentId, OfflineEnd.Dropped, now);
 
         if (kickAwaitingConfirm is { } k && now - k.At > ConfirmWindow)
             kickAwaitingConfirm = null;
@@ -133,8 +194,30 @@ public sealed partial class AutoInviter
         agent->Kick(m.Name, 0, m.ContentId);
 
         Record(ActivityKind.Left, m.Name, string.Empty, XivChatType.Party, string.Empty, $"removed after {FormatAgo(offlineFor)} offline");
-        Toasts.Push(ToastKind.Left, m.Name, $"Removed · offline {FormatAgo(offlineFor)}");
+        EndWatch(m.ContentId, OfflineEnd.Removed, now);
+        // Without the banner, say it with a pop-up.
+        if (!watches.Exists(w => w.ContentId == m.ContentId))
+            Toasts.Push(ToastKind.Left, m.Name, $"Removed · offline {FormatAgo(offlineFor)}");
         Plugin.Log.Info("Removing {Name} from the party, offline for {Seconds:0}s", m.Name, offlineFor);
+    }
+
+    /// <summary>Two made-up countdowns: one comes back in time, one runs out and is removed.</summary>
+    public void PreviewOfflineWatches()
+    {
+        var now = plugin.Now;
+        watches.RemoveAll(w => w.Preview);
+        watches.Add(new OfflineWatch { ContentId = 1, Name = "Lyra Moonwhisper", Since = now - 95, ShownAt = now, Limit = 300, Preview = true, PreviewBackAt = now + 6 });
+        watches.Add(new OfflineWatch { ContentId = 2, Name = "Kaito Ironveil", Since = now - 286, ShownAt = now + 0.25, Limit = 300, Preview = true });
+    }
+
+    private void EndWatch(ulong contentId, OfflineEnd end, double now)
+    {
+        foreach (var w in watches)
+        {
+            if (w.ContentId != contentId || w.End != OfflineEnd.None || w.Preview) continue;
+            w.End = end;
+            w.EndedAt = now;
+        }
     }
 
     /// <summary>Answers Yes to the game's "Kick X from the party?", but only for the kick we just asked for.</summary>

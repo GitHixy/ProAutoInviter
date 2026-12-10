@@ -215,6 +215,7 @@ public sealed class Plugin : IDalamudPlugin
         t.Push(ToastKind.PartyFull, "Party full", "Invites paused until someone leaves");
         t.Push(ToastKind.Resumed, "A seat opened up", $"Inviting again · 7/{seats}");
         StatusBar.PlayTour();
+        Inviter.PreviewOfflineWatches();
     }
 
     private void OpenConfigUi() => ConfigWindow.IsOpen = true;
