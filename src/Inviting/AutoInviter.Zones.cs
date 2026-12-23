@@ -1,18 +1,19 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using ProAutoInviter.Models;
 
 namespace ProAutoInviter.Inviting;
 
 /// <summary>
-/// Zone profiles: a profile can claim zones, and entering one switches to it. Starting and
+/// Zone profiles: a profile can claim zones, and entering one switches to it alone. Starting and
 /// stopping on the way in and out are separate choices on each profile, and nothing here runs
 /// unless the master switch (Rules → Zones) is on.
 /// </summary>
 public sealed partial class AutoInviter
 {
-    /// <summary>The profile we switched away from, to go back to when leaving the zone.</summary>
-    private Guid? zoneReturnId;
+    /// <summary>The profiles we switched away from, to go back to when leaving the zone.</summary>
+    private List<Guid>? zoneReturnIds;
 
     /// <summary>The zone profile currently in charge, if any.</summary>
     private Guid? zoneProfileId;
@@ -42,22 +43,27 @@ public sealed partial class AutoInviter
             if (owner is not null && owner.StopOnLeave && Running)
                 Stop($"you left {GameNames.Zone(previousZone)}");
 
-            // Only hand back if the zone's profile is still the one in use: a profile picked by hand stays.
-            if (zoneProfile is null && Config.ActiveProfileId == ownerId && zoneReturnId is { } back && Config.Profiles.FirstOrDefault(p => p.Id == back) is { } returnTo)
+            // Only hand back if the zone's profile is still the only one in use: profiles picked by hand stay.
+            if (zoneProfile is null && Config.IsOnlyActive(ownerId) && zoneReturnIds is { } back && (back.Count == 0 || Config.Profiles.Any(p => back.Contains(p.Id))))
             {
-                UseProfile(returnTo);
-                Toasts.Push(ToastKind.Profile, returnTo.Name, $"Back to your usual profile");
+                SetProfiles(back);
+                Toasts.Push(ToastKind.Profile, Config.ActiveSummary, Config.ActiveProfileIds.Count switch
+                {
+                    0 => "Nothing in use, like before",
+                    1 => "Back to your usual profile",
+                    _ => "Back to your usual profiles",
+                });
             }
 
             zoneProfileId = null;
-            if (zoneProfile is null) zoneReturnId = null;
+            if (zoneProfile is null) zoneReturnIds = null;
         }
 
         if (zoneProfile is null) return;
 
-        if (Config.ActiveProfileId != zoneProfile.Id)
+        if (!Config.IsOnlyActive(zoneProfile.Id))
         {
-            zoneReturnId ??= Config.ActiveProfileId;
+            zoneReturnIds ??= [.. Config.ActiveProfileIds];
             UseProfile(zoneProfile);
             Toasts.Push(ToastKind.Profile, zoneProfile.Name, $"Switched for {zoneName}");
         }
@@ -73,7 +79,7 @@ public sealed partial class AutoInviter
     {
         lastZone = 0;
         zoneProfileId = null;
-        zoneReturnId = null;
+        zoneReturnIds = null;
     }
 }
 

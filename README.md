@@ -14,7 +14,7 @@ A [Dalamud](https://github.com/goatcorp/Dalamud) plugin for Final Fantasy XIV th
 
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 ![Dalamud API](https://img.shields.io/badge/Dalamud%20API-15-6FB8E0)
-![Version](https://img.shields.io/badge/version-0.3.2-D6B068)
+![Version](https://img.shields.io/badge/version-0.4.0-D6B068)
 
 ---
 
@@ -31,9 +31,13 @@ Each **profile** has its own keywords, blocked words and channels. A message is 
 | `inv*` | inv, invite, invites (wildcard inside a word) |
 | `/lf\d?m/` | lfm, lf1m, lf2m... (a regular expression between slashes) |
 
-**Try a message** in the profile editor shows exactly what would happen to any message, with the words that matched lit up.
+**Try a message** in the profile editor shows exactly what that profile would do with any message, with the words that matched lit up.
 
 Ready-made profiles: **General LFG**, **Occult Crescent** (CEs and FATEs, tower runs blocked), **Forked Tower**, **Free Company** and **Tells only**.
+
+### Several profiles at once
+
+Tick as many profiles as you like and they all listen together, each with its own rules. For example, one for `lfg` in Say only, and another for `lfg ce` and `lfg pots` in Say, Yell and Shout. One profile matching is enough for an invite, and blocked words only count for the profile they're in. With none ticked, auto-invite stays off.
 
 ### Channels
 
@@ -41,7 +45,7 @@ Say, Shout, Yell, Novice Network, tells, Free Company, PvP Team, Linkshells 1-8 
 
 ### Zone profiles
 
-A profile can claim zones. With **zone profiles** on (Rules → Zones), entering one switches to that profile and leaving goes back to the one you were using. Each profile can also **turn auto-invite on when you arrive** and **off when you leave**: separate choices, all off until you turn them on.
+A profile can claim zones. With **zone profiles** on (Rules → Zones), entering one switches to that profile alone and leaving goes back to what you were using. Each profile can also **turn auto-invite on when you arrive** and **off when you leave**: separate choices, all off until you turn them on.
 
 ### Rules
 
@@ -55,7 +59,7 @@ A profile can claim zones. With **zone profiles** on (Rules → Zones), entering
 
 ### See what's happening
 
-- **Status bar**: a floating bar with a power button, the state (listening, inviting, party full, not leader...), the profile and a seat for every party member. Drag it anywhere, right-click for a quick menu.
+- **Status bar**: a floating bar with a power button, the state (listening, inviting, party full, not leader...), the profiles in use and a seat for every party member. Drag it anywhere, right-click for a quick menu.
 - **Pop-ups** when an invite goes out, someone accepts, someone leaves, the party fills up and a seat opens again.
 - **Server bar entry**: *Invite: On 4/8*. Click to start or stop.
 - **Activity**: every invite, join, leave and skip, with the reason.
@@ -67,7 +71,8 @@ A profile can claim zones. With **zone profiles** on (Rules → Zones), entering
 | --- | --- |
 | `/pai` | Open the settings |
 | `/pai on` · `/pai off` · `/pai toggle` | Start or stop auto-invite |
-| `/pai profile <name>` | Switch profile |
+| `/pai profile <name>` | Switch to one profile |
+| `/pai profile +<name>` · `/pai profile -<name>` | Add a profile to the ones in use, or take it out |
 | `/pai bar` | Show or hide the status bar |
 | `/pai preview` | Play sample pop-ups |
 

@@ -86,7 +86,7 @@ public sealed class Plugin : IDalamudPlugin
             {
                 HelpMessage = "Open ProAutoInviter settings\n"
                               + "→ /pai on | off | toggle - Start or stop auto-invite\n"
-                              + "→ /pai profile <name> - Switch profile\n"
+                              + "→ /pai profile <name> - Switch profile (+name adds one, -name takes it out)\n"
                               + "→ /pai bar - Show or hide the status bar\n"
                               + "→ /pai preview - Play sample pop-ups",
             };
@@ -188,8 +188,21 @@ public sealed class Plugin : IDalamudPlugin
     {
         if (name.Length == 0)
         {
-            ChatGui.Print($"Profiles: {string.Join(", ", Configuration.Profiles.Select(p => p.Name))}", "ProAutoInviter");
+            ChatGui.Print($"Profiles: {string.Join(", ", Configuration.Profiles.Select(p => Configuration.IsActive(p.Id) ? $"{p.Name} (in use)" : p.Name))}", "ProAutoInviter");
             return;
+        }
+
+        // "+name" adds a profile to the ones in use and "-name" takes it out, unless that's literally its name.
+        var sign = ' ';
+        if (name[0] is '+' or '-' && Configuration.Profiles.All(p => !string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            sign = name[0];
+            name = name[1..].Trim();
+            if (name.Length == 0)
+            {
+                ChatGui.PrintError($"Which profile? /pai profile {sign}name", "ProAutoInviter");
+                return;
+            }
         }
 
         var profile = Configuration.Profiles.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
@@ -200,8 +213,9 @@ public sealed class Plugin : IDalamudPlugin
             return;
         }
 
-        Inviter.UseProfile(profile);
-        ChatGui.Print($"Now using \"{profile.Name}\".", "ProAutoInviter");
+        if (sign == ' ') Inviter.UseProfile(profile);
+        else Inviter.SetInUse(profile, sign == '+');
+        ChatGui.Print(Configuration.ActiveProfileIds.Count == 0 ? "No profile in use." : $"Now using {Configuration.ActiveNames}.", "ProAutoInviter");
     }
 
     /// <summary>One of every pop-up and a tour of the bar's states, so the look can be judged without waiting for a party.</summary>

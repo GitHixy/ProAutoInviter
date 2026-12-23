@@ -355,22 +355,22 @@ public class ConfigWindow : Window
 
         ImGui.SetCursorScreenPos(new Vector2(x, p.Y + 82f));
         ImGui.AlignTextToFramePadding();
-        ImGui.TextColored(Theme.TextFaint, "Profile");
+        ImGui.TextColored(Theme.TextFaint, Config.ActiveProfileIds.Count == 1 ? "Profile" : "Profiles");
         ImGui.SameLine(0, 8);
         ProfileCombo("##hero_profile", 240f);
 
         ImGui.SameLine(0, 8);
-        if (Theme.IconButton("##hero_edit", FontAwesomeIcon.Pen, "Edit this profile", Theme.Gold, size: ImGui.GetFrameHeight()))
+        if (Theme.IconButton("##hero_edit", FontAwesomeIcon.Pen, Config.ActiveProfileIds.Count == 1 ? "Edit this profile" : "Edit your profiles", Theme.Gold, size: ImGui.GetFrameHeight()))
         {
             editingId = Config.ActiveProfileId;
             section = 1;
         }
 
-        // Channels of the active profile, as small tags on the right.
-        var profile = Config.ActiveProfile;
-        if (profile is not null)
+        // Channels of the profiles in use, as small tags on the right.
+        var inUse = Config.ActiveProfiles.ToList();
+        if (inUse.Count > 0)
         {
-            var tags = ChatChannels.All.Where(ch => profile.Channels.Contains(ch.Type)).Select(ch => ch.Short).ToList();
+            var tags = ChatChannels.All.Where(ch => inUse.Any(u => u.Channels.Contains(ch.Type))).Select(ch => ch.Short).ToList();
             var tx = max.X - 14f;
             var ty = p.Y + 14f;
             for (var i = tags.Count - 1; i >= 0; i--)
@@ -382,7 +382,7 @@ public class ConfigWindow : Window
                 tx = tmin.X - 4;
             }
 
-            var kw = $"{profile.Keywords.Count} keywords · {profile.BlockedWords.Count} blocked";
+            var kw = $"{inUse.Sum(u => u.Keywords.Count)} keywords · {inUse.Sum(u => u.BlockedWords.Count)} blocked";
             var ks = ImGui.CalcTextSize(kw);
             dl.AddText(new Vector2(max.X - 14f - ks.X, p.Y + 40f), Theme.U32(Theme.TextFaint), kw);
         }
@@ -393,15 +393,10 @@ public class ConfigWindow : Window
 
     private void ProfileCombo(string id, float width)
     {
-        var active = Config.ActiveProfile;
         ImGui.SetNextItemWidth(width);
-        using var combo = ImRaii.Combo(id, active?.Name ?? "-");
-        if (!combo) return;
-        foreach (var profile in Config.Profiles)
-        {
-            if (ImGui.Selectable($"{profile.Name}##{profile.Id}", profile.Id == Config.ActiveProfileId))
-                Inviter.UseProfile(profile);
-        }
+        using var combo = ImRaii.Combo(id, Config.ActiveSummary);
+        if (combo)
+            ProfilePicker.Draw(plugin);
     }
 
     // ------------------------------------------------------------------
@@ -487,7 +482,7 @@ public class ConfigWindow : Window
     private void DrawProfiles()
     {
         if (Config.Profiles.All(p => p.Id != editingId))
-            editingId = Config.ActiveProfileId;
+            editingId = (Config.ActiveProfiles.FirstOrDefault() ?? Config.Profiles[0]).Id;
 
         var avail = ImGui.GetContentRegionAvail();
         const float listWidth = 210f;
@@ -518,12 +513,20 @@ public class ConfigWindow : Window
             var w = ImGui.GetContentRegionAvail().X;
             const float h = 48f;
             var selected = profile.Id == editingId;
-            var active = profile.Id == Config.ActiveProfileId;
+            var active = Config.IsActive(profile.Id);
 
-            if (ImGui.InvisibleButton($"##prof{profile.Id}", new Vector2(w, h)))
-                editingId = profile.Id;
+            // The box in the corner adds the profile to the ones in use; the rest of the row opens it.
+            const float box = 16f;
+            var boxMin = new Vector2(p.X + w - box - 9, p.Y + 7);
+            var boxMax = boxMin + new Vector2(box, box);
+            var clicked = ImGui.InvisibleButton($"##prof{profile.Id}", new Vector2(w, h));
             var hovered = ImGui.IsItemHovered();
-            if (ImGui.IsItemHovered() && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
+            var overBox = hovered && ImGui.IsMouseHoveringRect(boxMin - new Vector2(4, 4), boxMax + new Vector2(4, 4));
+            if (clicked && overBox)
+                Inviter.SetInUse(profile, !active);
+            else if (clicked)
+                editingId = profile.Id;
+            if (hovered && !overBox && ImGui.IsMouseDoubleClicked(ImGuiMouseButton.Left))
                 Inviter.UseProfile(profile);
 
             var max = new Vector2(p.X + w, p.Y + h);
@@ -532,17 +535,31 @@ public class ConfigWindow : Window
             if (active)
                 dl.AddRectFilled(new Vector2(p.X, p.Y + 6), new Vector2(p.X + 2.5f, max.Y - 6), Theme.U32(Theme.Good), 1.5f);
 
-            Theme.ClipText(dl, new Vector2(p.X + 10, p.Y + 6), w - 20, profile.Name, Theme.U32(selected ? Theme.GoldBright : Theme.Text));
-            var sub = active ? "In use" : $"{profile.Keywords.Count} keywords";
+            var boxColor = overBox ? Theme.Lighten(Theme.Good, 0.2f) : active ? Theme.Good : Theme.TextFaint;
+            dl.AddRectFilled(boxMin, boxMax, Theme.U32(boxColor, active ? 0.25f : 0.08f), 4f);
+            dl.AddRect(boxMin, boxMax, Theme.U32(boxColor, 0.9f), 4f, ImDrawFlags.None, 1f);
+            if (active)
+            {
+                var tick = Theme.U32(boxColor);
+                dl.AddLine(boxMin + new Vector2(4f, 8.2f), boxMin + new Vector2(7f, 11.2f), tick, 1.8f);
+                dl.AddLine(boxMin + new Vector2(7f, 11.2f), boxMin + new Vector2(12f, 5f), tick, 1.8f);
+            }
+
+            // In use but unable to invite anyone: the others carry on, so say it here.
+            var broken = active && AutoInviter.ProblemWith(profile) is not null;
+            Theme.ClipText(dl, new Vector2(p.X + 10, p.Y + 6), w - 20 - box - 8, profile.Name, Theme.U32(selected ? Theme.GoldBright : Theme.Text));
+            var sub = broken ? profile.Keywords.Count == 0 ? "No keywords" : "No channels" : active ? "In use" : $"{profile.Keywords.Count} keywords";
             if (profile.Zones.Count > 0)
                 sub += Config.ZoneProfiles ? $" · {profile.Zones.Count} zone{(profile.Zones.Count == 1 ? "" : "s")}" : " · zones off";
-            dl.AddText(new Vector2(p.X + 10, p.Y + 26), Theme.U32(active ? Theme.Good : Theme.TextFaint), sub);
+            dl.AddText(new Vector2(p.X + 10, p.Y + 26), Theme.U32(broken ? Theme.Warn : active ? Theme.Good : Theme.TextFaint), sub);
             var channels = string.Join(" ", ChatChannels.All.Where(c => profile.Channels.Contains(c.Type)).Select(c => c.Short).Take(5));
             var cs = ImGui.CalcTextSize(channels);
             dl.AddText(new Vector2(max.X - cs.X - 10, p.Y + 26), Theme.U32(Theme.CrystalDim), channels);
 
             if (hovered)
-                Theme.Tooltip("Click to edit, double-click to use it.");
+                Theme.Tooltip(!overBox ? "Click to edit, double-click to use only this one."
+                    : active ? "Stop using it."
+                    : "Use it, together with any others ticked.");
 
             ImGui.Dummy(new Vector2(0, 2));
         }
@@ -588,27 +605,16 @@ public class ConfigWindow : Window
 
     private void DrawProfileEditor(InviteProfile profile)
     {
-        var active = profile.Id == Config.ActiveProfileId;
-        var matcher = active ? Inviter.Matcher : new KeywordMatcher(profile);
+        var active = Config.IsActive(profile.Id);
+        var matcher = Inviter.MatcherFor(profile);
 
         // Name and actions.
         var name = profile.Name;
-        ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X - 330, 320));
+        ImGui.SetNextItemWidth(Math.Min(ImGui.GetContentRegionAvail().X - 200, 320));
         if (ImGui.InputText("##profile_name", ref name, 60))
         {
             profile.Name = name;
             changed = true;
-        }
-
-        ImGui.SameLine(0, 8);
-        if (active)
-        {
-            ImGui.AlignTextToFramePadding();
-            Theme.Badge("IN USE", Theme.Good);
-        }
-        else if (Theme.PrimaryButton("Use this profile", new Vector2(140, 0)))
-        {
-            Inviter.UseProfile(profile);
         }
 
         ImGui.SameLine(0, 8);
@@ -627,11 +633,9 @@ public class ConfigWindow : Window
             {
                 if (Theme.DangerButton("Delete it", new Vector2(90, 0)))
                 {
-                    Config.Profiles.Remove(profile);
-                    if (active) Inviter.UseProfile(Config.Profiles[0]);
+                    Inviter.DeleteProfile(profile);
                     editingId = Config.ActiveProfileId;
                     confirmDeleteId = null;
-                    ConfigService.Save();
                     return;
                 }
                 ImGui.SameLine(0, 4);
@@ -644,6 +648,8 @@ public class ConfigWindow : Window
             }
         }
 
+        DrawProfileUse(profile, active);
+
         // Keywords.
         ImGui.Dummy(new Vector2(0, 6));
         Theme.SectionHeader("Keywords", FontAwesomeIcon.Key);
@@ -651,16 +657,16 @@ public class ConfigWindow : Window
             ? "A message has to contain every one of these to count as a party request."
             : "A message containing any of these counts as a party request.");
         ImGui.Dummy(new Vector2(0, 2));
-        if (ChipEditor.Draw("kw", profile.Keywords, Theme.Gold, "Add keywords: lfg, inv pls, lf ce...", matcher?.Errors))
+        if (ChipEditor.Draw("kw", profile.Keywords, Theme.Gold, "Add keywords: lfg, inv pls, lf ce...", matcher.Errors))
             changed = true;
 
         // Blocked words.
         ImGui.Dummy(new Vector2(0, 8));
         Theme.SectionHeader("Blocked words", FontAwesomeIcon.Ban);
-        Wrapped("A message containing any of these is never acted on, even when a keyword matched. "
+        Wrapped("This profile never acts on a message containing any of these, even when a keyword matched. "
                 + "Add \"tower\" and \"LFG tower\" stays out while \"LFG CE\" gets in.");
         ImGui.Dummy(new Vector2(0, 2));
-        if (ChipEditor.Draw("bw", profile.BlockedWords, Theme.Bad, "Add blocked words: tower, wts, carry...", matcher?.Errors))
+        if (ChipEditor.Draw("bw", profile.BlockedWords, Theme.Bad, "Add blocked words: tower, wts, carry...", matcher.Errors))
             changed = true;
 
         // Channels.
@@ -707,10 +713,46 @@ public class ConfigWindow : Window
         // Try a message.
         ImGui.Dummy(new Vector2(0, 8));
         Theme.SectionHeader("Try a message", FontAwesomeIcon.Vial);
-        if (matcher is not null)
+        if (Config.ActiveProfileIds.Any(id => id != profile.Id))
         {
-            TryRow("##try1", ref tryMessage, matcher);
-            TryRow("##try2", ref tryMessage2, matcher);
+            Wrapped("This tests \"" + profile.Name + "\" only. The other profiles in use follow their own rules.");
+            ImGui.Dummy(new Vector2(0, 2));
+        }
+        TryRow("##try1", ref tryMessage, matcher);
+        TryRow("##try2", ref tryMessage2, matcher);
+    }
+
+    /// <summary>Whether the profile is in use, alone or with others, and the buttons to change that.</summary>
+    private void DrawProfileUse(InviteProfile profile, bool active)
+    {
+        ImGui.Dummy(new Vector2(0, 2));
+        var count = Config.ActiveProfileIds.Count;
+        if (!active)
+        {
+            if (Theme.PrimaryButton(count == 0 ? "Use this profile" : "Use only this", new Vector2(140, 0)))
+                Inviter.UseProfile(profile);
+            if (count == 0) return;
+            ImGui.SameLine(0, 8);
+            if (Theme.GhostButton("Add to those in use", new Vector2(160, 0), Theme.Good))
+                Inviter.SetInUse(profile, true);
+            return;
+        }
+
+        Theme.Badge(count == 1 ? "IN USE" : $"IN USE WITH {count - 1} MORE", Theme.Good);
+        if (count > 1)
+        {
+            ImGui.SameLine(0, 8);
+            if (Theme.GhostButton("Use only this", new Vector2(110, 0), Theme.Gold))
+                Inviter.UseProfile(profile);
+        }
+
+        ImGui.SameLine(0, 8);
+        if (Theme.GhostButton("Stop using", new Vector2(90, 0), Theme.TextMuted))
+            Inviter.SetInUse(profile, false);
+
+        if (count > 1)
+        {
+            Wrapped("Each profile in use follows its own keywords, blocked words and channels. One of them matching is enough for an invite.");
         }
     }
 
@@ -1067,8 +1109,8 @@ public class ConfigWindow : Window
         ImGui.Dummy(new Vector2(0, 8));
         Theme.SectionHeader("Zones", FontAwesomeIcon.MapMarkerAlt);
         ZoneMasterToggle();
-        Wrapped("Each profile can claim zones (Profiles → Zones). With this on, entering one switches to that profile, and leaving "
-                + "it goes back to the one you were using. Starting and stopping on the way in and out are separate choices on "
+        Wrapped("Each profile can claim zones (Profiles → Zones). With this on, entering one switches to that profile alone, and "
+                + "leaving it goes back to what you were using. Starting and stopping on the way in and out are separate choices on "
                 + "each profile, all off unless you turn them on.");
         var claimed = Config.Profiles.Where(p => p.Zones.Count > 0).ToList();
         if (claimed.Count > 0)
@@ -1477,15 +1519,14 @@ public class ConfigWindow : Window
     {
         var sb = new StringBuilder();
         var stats = Inviter.Stats;
-        var profile = Config.ActiveProfile;
         var party = Inviter.Party;
 
         sb.AppendLine("### ProAutoInviter diagnostics");
         sb.AppendLine($"- ProAutoInviter: {Changelog.CurrentVersion}");
         sb.AppendLine($"- Dalamud: {typeof(Dalamud.Plugin.IDalamudPluginInterface).Assembly.GetName().Version}");
         sb.AppendLine($"- Game language: {Plugin.ClientState.ClientLanguage}, territory {Plugin.ClientState.TerritoryType}");
-        if (profile is not null)
-            sb.AppendLine($"- Profile: \"{profile.Name}\", {profile.Keywords.Count} keywords, {profile.BlockedWords.Count} blocked, "
+        foreach (var profile in Config.ActiveProfiles)
+            sb.AppendLine($"- Profile in use: \"{profile.Name}\", {profile.Keywords.Count} keywords, {profile.BlockedWords.Count} blocked, "
                           + $"channels {string.Join(" ", profile.Channels.Select(ChatChannels.Short))}, whole words {OnOff(profile.WholeWords)}, "
                           + $"match all {OnOff(profile.MatchAll)}, max length {profile.MaxMessageLength}");
         sb.AppendLine($"- Settings: party size {Config.TargetPartySize}, stop when full {OnOff(Config.StopWhenFull)}, delay {Config.DelayMin:0.0}-{Config.DelayMax:0.0}s, "

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using Newtonsoft.Json;
 
 namespace ProAutoInviter.Models;
 
@@ -28,6 +29,11 @@ public sealed class Configuration
 
     // ---------------------------------------------------------------- profiles
     public List<InviteProfile> Profiles { get; set; } = [];
+
+    /// <summary>The profiles in use, possibly none. Change them with <see cref="SetActive"/>.</summary>
+    public List<Guid> ActiveProfileIds { get; set; } = [];
+
+    /// <summary>The only profile in use before 0.4.0. Read to carry it over, and kept as the first one in use (empty with none).</summary>
     public Guid ActiveProfileId { get; set; }
 
     // ---------------------------------------------------------------- who
@@ -116,7 +122,29 @@ public sealed class Configuration
     public InviteMethod Method { get; set; } = InviteMethod.Auto;
     public bool LogChat { get; set; }
 
-    public InviteProfile? ActiveProfile => Profiles.FirstOrDefault(p => p.Id == ActiveProfileId) ?? Profiles.FirstOrDefault();
+    /// <summary>The profiles in use, in list order.</summary>
+    [JsonIgnore]
+    public IEnumerable<InviteProfile> ActiveProfiles => Profiles.Where(p => ActiveProfileIds.Contains(p.Id));
+
+    /// <summary>For tight spots: the profile's name, or how many are in use.</summary>
+    [JsonIgnore]
+    public string ActiveSummary => ActiveProfileIds.Count > 1
+        ? $"{ActiveProfileIds.Count} profiles"
+        : ActiveProfiles.FirstOrDefault()?.Name ?? "No profile";
+
+    /// <summary>Every profile in use, quoted.</summary>
+    [JsonIgnore]
+    public string ActiveNames => string.Join(", ", ActiveProfiles.Select(p => $"\"{p.Name}\""));
+
+    public bool IsActive(Guid id) => ActiveProfileIds.Contains(id);
+
+    public bool IsOnlyActive(Guid id) => ActiveProfileIds.Count == 1 && ActiveProfileIds[0] == id;
+
+    public void SetActive(ICollection<Guid> ids)
+    {
+        ActiveProfileIds = Profiles.Select(p => p.Id).Where(ids.Contains).ToList();
+        ActiveProfileId = ActiveProfileIds.FirstOrDefault();
+    }
 
     public void Sanitize()
     {
@@ -124,7 +152,8 @@ public sealed class Configuration
         Profiles.RemoveAll(p => p is null);
         foreach (var p in Profiles) p.Sanitize();
 
-        if (Profiles.Count == 0)
+        var fresh = Profiles.Count == 0;
+        if (fresh)
         {
             Profiles.Add(ProfileTemplates.GeneralLfg());
             Profiles.Add(ProfileTemplates.OccultCrescent());
@@ -135,8 +164,12 @@ public sealed class Configuration
         foreach (var p in Profiles)
             if (!seen.Add(p.Id)) { p.Id = Guid.NewGuid(); seen.Add(p.Id); }
 
-        if (Profiles.All(p => p.Id != ActiveProfileId))
-            ActiveProfileId = Profiles[0].Id;
+        // Settings from before 0.4.0 only have the single id.
+        // Both empty means every profile was taken out of use on purpose.
+        var none = !fresh && ActiveProfileIds is not { Count: > 0 } && ActiveProfileId == Guid.Empty;
+        SetActive(ActiveProfileIds is { Count: > 0 } ? ActiveProfileIds : [ActiveProfileId]);
+        if (ActiveProfileIds.Count == 0 && !none)
+            SetActive([Profiles[0].Id]);
 
         PlayerBlacklist = (PlayerBlacklist ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 

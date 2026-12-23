@@ -28,6 +28,18 @@ public static class Changelog
 {
     public static readonly Release[] Releases =
     [
+        new("0.4.0", "Better together",
+        [
+            new(NoteKind.Added, "Use several profiles at the same time, each with its own keywords, blocked words and channels: "
+                                + "\"lfg\" in Say only, say, and \"lfg ce\" in Say, Yell and Shout. One of them matching is enough for an invite."),
+            new(NoteKind.Added, "Tick the box next to each profile you want in Profiles, on the Dashboard or in the status bar's "
+                                + "right-click menu. Clicking a name on the Dashboard or in that menu still switches to that profile alone."),
+            new(NoteKind.Added, "/pai profile +name adds a profile to the ones in use, and /pai profile -name takes it out."),
+            new(NoteKind.Changed, "You can leave every profile unticked. Auto-invite turns off if it was on, and won't start until you pick one."),
+            new(NoteKind.Improved, "With more than one profile in use, Activity says which one matched or blocked each message."),
+            new(NoteKind.Changed, "Zone profiles still switch to the zone's profile alone, and now bring back all the ones you were "
+                                  + "using when you leave."),
+        ]),
         new("0.3.2", "Watch the clock",
         [
             new(NoteKind.Added, "Offline party members get a banner under the status bar that stays up with a countdown to their "

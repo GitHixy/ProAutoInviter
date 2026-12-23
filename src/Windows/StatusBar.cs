@@ -144,7 +144,7 @@ public sealed class StatusBar
             InviterState.Loading => StatusMotion.Dots(label, reduced),
             _ => label,
         };
-        var profile = config.ActiveProfile?.Name ?? "No profile";
+        var profile = config.ActiveSummary;
         var sub = TourStep()?.Sub ?? (inviter.HoldReason is { } hold && on ? Capitalize(hold) : profile);
         UpdateMotion(sub, reduced);
         var color = motion.Color;
@@ -408,7 +408,7 @@ public sealed class StatusBar
         var text = inviter.Running
             ? inviter.HoldReason is { } hold
                 ? $"On hold: {hold}."
-                : $"Listening with \"{plugin.Configuration.ActiveProfile?.Name}\"."
+                : $"Listening with {plugin.Configuration.ActiveNames}."
             : "Auto-invite is off.";
         text += $"\nThis run: {inviter.Stats.Invited} invited, {inviter.Stats.Joined} joined, {inviter.Stats.Blocked} blocked.";
         text += "\nClick the button to start or stop. Right-click for more.";
@@ -431,12 +431,8 @@ public sealed class StatusBar
             inviter.Toggle();
 
         ImGui.Separator();
-        ImGui.TextColored(Theme.TextMuted, "Profile");
-        foreach (var profile in config.Profiles)
-        {
-            if (ImGui.MenuItem($"{profile.Name}##p{profile.Id}", string.Empty, profile.Id == config.ActiveProfileId))
-                inviter.UseProfile(profile);
-        }
+        ImGui.TextColored(Theme.TextMuted, "Profiles");
+        ProfilePicker.Draw(plugin);
 
         ImGui.Separator();
         if (ImGui.MenuItem("Settings"))

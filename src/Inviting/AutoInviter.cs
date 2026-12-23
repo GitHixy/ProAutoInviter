@@ -35,6 +35,9 @@ public sealed class Candidate
     public required XivChatType Channel { get; init; }
     public required string Message { get; init; }
     public required string Keyword { get; init; }
+    /// <summary>The profile that matched.</summary>
+    public required Guid ProfileId { get; init; }
+    public required string ProfileName { get; init; }
     public required double SeenAt { get; init; }
     public required double DueAt { get; init; }
     public required int LogIndex { get; init; }
@@ -59,7 +62,6 @@ public sealed partial class AutoInviter : IDisposable
     private readonly Dictionary<string, double> lastInvited = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (double Expires, string Name, string World)> pending = new(StringComparer.OrdinalIgnoreCase);
 
-    private KeywordMatcher? matcher;
     private double nextInviteAt;
     private Dictionary<string, PartyMemberInfo> members = new(StringComparer.OrdinalIgnoreCase);
     private double nextMemberRefresh;
@@ -120,29 +122,6 @@ public sealed partial class AutoInviter : IDisposable
     // Start / stop
     // ------------------------------------------------------------------
 
-    /// <summary>The compiled rules of the active profile, rebuilt when it changes.</summary>
-    public KeywordMatcher? Matcher
-    {
-        get
-        {
-            var profile = Config.ActiveProfile;
-            if (profile is null) return null;
-            if (matcher is null || matcher.Signature != KeywordMatcher.SignatureOf(profile))
-                matcher = new KeywordMatcher(profile);
-            return matcher;
-        }
-    }
-
-    /// <summary>Why it can't start, or null when it can.</summary>
-    public string? CannotStartReason()
-    {
-        var profile = Config.ActiveProfile;
-        if (profile is null) return "There's no profile to use.";
-        if (profile.Keywords.Count == 0) return $"\"{profile.Name}\" has no keywords yet.";
-        if (profile.Channels.Count == 0) return $"\"{profile.Name}\" doesn't listen to any channel yet.";
-        return null;
-    }
-
     public bool Start(bool quiet = false)
     {
         if (Running) return true;
@@ -160,13 +139,13 @@ public sealed partial class AutoInviter : IDisposable
         queue.Clear();
         nextInviteAt = 0;
 
-        var profile = Config.ActiveProfile!;
-        AddInfo($"Started with \"{profile.Name}\"");
-        Toasts.Push(ToastKind.Started, "Auto-invite on", profile.Name);
+        var names = Config.ActiveNames;
+        AddInfo($"Started with {names}");
+        Toasts.Push(ToastKind.Started, "Auto-invite on", Config.ActiveSummary);
         lastState = InviterState.Listening;
-        Plugin.Log.Info("Auto-invite started with profile {Profile}", profile.Name);
+        Plugin.Log.Info("Auto-invite started with {Profiles}", names);
         if (!quiet)
-            Plugin.ChatGui.Print($"Auto-invite on, using \"{profile.Name}\".", "ProAutoInviter");
+            Plugin.ChatGui.Print($"Auto-invite on, using {names}.", "ProAutoInviter");
 
         RememberRunning();
         return true;
@@ -202,19 +181,6 @@ public sealed partial class AutoInviter : IDisposable
         if (!Config.RememberRunning) return;
         Config.WasRunning = Running;
         plugin.ConfigService.Save();
-    }
-
-    /// <summary>Switching profile keeps it running, but people queued under the old rules are dropped.</summary>
-    public void UseProfile(InviteProfile profile)
-    {
-        if (Config.ActiveProfileId == profile.Id) return;
-        Config.ActiveProfileId = profile.Id;
-        plugin.ConfigService.Save();
-        queue.Clear();
-        AddInfo($"Profile: \"{profile.Name}\"");
-
-        if (Running && CannotStartReason() is { } problem)
-            Stop(problem.TrimEnd('.'));
     }
 
     public void OnTerritoryChanged(uint territory)
@@ -262,9 +228,7 @@ public sealed partial class AutoInviter : IDisposable
 
     private void HandleMessage(XivChatType channel, XivChatRelationKind sourceKind, SeString sender, SeString body)
     {
-        var profile = Config.ActiveProfile;
-        var rules = Matcher;
-        if (profile is null || rules is null || !profile.Channels.Contains(channel)) return;
+        if (!Config.ActiveProfiles.Any(p => p.Channels.Contains(channel))) return;
         if (sourceKind == XivChatRelationKind.LocalPlayer) return;
 
         if (!TryReadSender(sender, out var name, out var worldId, out var worldName)) return;
@@ -273,7 +237,7 @@ public sealed partial class AutoInviter : IDisposable
         var text = body.TextValue;
         Stats.Seen++;
 
-        var result = rules.Evaluate(text);
+        if (Judge(channel, text) is not var (profile, result)) return;
         if (Config.LogChat)
             Plugin.Log.Debug("[{Channel}] {Name}@{World}: {Text} -> {Result}", ChatChannels.Short(channel), name, worldName, text,
                 result.Matched ? result.BlockedBy is not null ? $"blocked by '{result.BlockedBy}'" : $"matched '{result.Keyword}'" : "no match");
@@ -285,13 +249,13 @@ public sealed partial class AutoInviter : IDisposable
         if (result.BlockedBy is not null)
         {
             Stats.Blocked++;
-            Record(ActivityKind.Blocked, name, worldName, channel, text, $"\"{result.BlockedBy}\" is blocked");
+            Record(ActivityKind.Blocked, name, worldName, channel, text, $"\"{result.BlockedBy}\" is blocked{By(profile.Name)}");
             return;
         }
 
         if (result.Reason is not null)
         {
-            Skip(name, worldName, channel, text, result.Reason);
+            Skip(name, worldName, channel, text, result.Reason + By(profile.Name));
             return;
         }
 
@@ -338,11 +302,13 @@ public sealed partial class AutoInviter : IDisposable
             Channel = channel,
             Message = text,
             Keyword = result.Keyword ?? string.Empty,
+            ProfileId = profile.Id,
+            ProfileName = profile.Name,
             SeenAt = now,
             DueAt = now + delay,
             LogIndex = SenderResolver.CurrentLogCount(),
         });
-        Plugin.Log.Debug("Queued {Name}@{World} (matched '{Keyword}'), invite in {Delay:0.0}s", name, worldName, result.Keyword, delay);
+        Plugin.Log.Debug("Queued {Name}@{World} (matched '{Keyword}' in '{Profile}'), invite in {Delay:0.0}s", name, worldName, result.Keyword, profile.Name, delay);
     }
 
     private static bool TryReadSender(SeString sender, out string name, out uint worldId, out string worldName)
@@ -669,7 +635,7 @@ public sealed partial class AutoInviter : IDisposable
         LastInviteAt = now;
         lastSent = (next.Key, next.Name, next.WorldName, now);
 
-        Record(ActivityKind.Invited, next.Name, next.WorldName, next.Channel, next.Message, $"matched \"{next.Keyword}\"");
+        Record(ActivityKind.Invited, next.Name, next.WorldName, next.Channel, next.Message, $"matched \"{next.Keyword}\"{By(next.ProfileName)}");
         Toasts.Push(ToastKind.Invited, next.Name, $"Invite sent · \"{next.Keyword}\" in {ChatChannels.Label(next.Channel)}", next.WorldName);
         Plugin.Log.Info("Invited {Name}@{World} ({How}), matched '{Keyword}' in {Channel}", next.Name, next.WorldName, how, next.Keyword, ChatChannels.Label(next.Channel));
 
